@@ -63,14 +63,22 @@ Toutes les commandes se lancent depuis la **racine** du monorepo :
 | `npm run format:check` | Verifie le formatage sans le modifier |
 | `npm test` | Execute la suite de tests automatises (Vitest) |
 
-Le serveur ecoute sur le port `3000` (modifiable avec la variable d'environnement `PORT`), port auquel le client se connecte.
+Le serveur ecoute sur le port `3000` par defaut (modifiable avec la variable d'environnement `PORT`). Si ce port est deja occupe (Docker, autre projet, instance precedente), le serveur bascule automatiquement sur le premier port libre suivant (3001, 3002, ...). Le client essaie les ports 3000 a 3009 dans l'ordre et se connecte au premier serveur disponible.
+
+Pour forcer une URL cote client : variable `VITE_SERVER_URL` ou parametre `?server=ws://localhost:3001` dans l'URL de la page.
 
 ---
 
 ## Lancer le serveur avec Docker
 
-Seul le serveur est dockerise, le client se lance a part (`npm run dev:client`) et se connecte a `ws://localhost:3000`.
+Seul le serveur est dockerise, le client se lance a part (`npm run dev:client`) et se connecte a `ws://localhost:3000` (ou au premier port disponible).
 Prerequis : Docker (Docker Desktop sous Windows/macOS) avec Docker Compose v2.
+
+Si le port 3000 est deja utilise par un autre conteneur ou projet, choisir un port hote different :
+
+```bash
+SERVER_PORT=3001 docker compose up -d --build --wait
+```
 
 ```bash
 # Construire l'image et demarrer le serveur (attend que le conteneur soit "healthy")
