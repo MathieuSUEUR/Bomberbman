@@ -6,6 +6,7 @@ import {
 } from '@bomberman/shared';
 import { GameEngine } from '../engine/GameEngine.js';
 import { RoomManager } from './RoomManager.js';
+import { ServerMetrics } from '../metrics/ServerMetrics.js';
 
 /**
  * Gère l'ensemble de la couche réseau (WebSockets) du serveur.
@@ -25,13 +26,20 @@ export class SocketManager {
     private roomManager: RoomManager;
 
     /**
+     * Collecteur de métriques de la couche réseau.
+     */
+    private readonly metrics: ServerMetrics;
+
+    /**
      * Initialise le serveur WebSocket et le lie au gestionnaire de salles.
      *
      * @param port - Le port sur lequel le serveur écoute (0 pour port aléatoire dans les tests).
      * @param engine - Moteur de jeu optionnel pour le salon 'default' (maintient la rétrocompatibilité).
+     * @param metrics - Collecteur de métriques optionnel (un nouveau collecteur est créé par défaut).
      */
-    constructor(port: number, engine?: GameEngine) {
-        this.roomManager = new RoomManager();
+    constructor(port: number, engine?: GameEngine, metrics?: ServerMetrics) {
+        this.metrics = metrics ?? new ServerMetrics();
+        this.roomManager = new RoomManager(this.metrics);
         // Création du salon par défaut permanent pour préserver la rétrocompatibilité totale
         this.roomManager.getOrCreateRoom('default', 'Salon Principal', engine, true);
 
@@ -53,6 +61,7 @@ export class SocketManager {
     private handleConnection(ws: WebSocket): void {
         const clientId = randomUUID();
         this.clients.set(clientId, ws);
+        this.metrics.clientConnected();
 
         // Envoi du message de bienvenue avec l'ID généré pour que le client s'identifie
         this.sendMessage(ws, {
@@ -62,10 +71,12 @@ export class SocketManager {
 
         // Gestion de la réception d'un message depuis ce client
         ws.on('message', (data: string) => {
+            this.metrics.increment('messagesReceived');
             try {
                 const message = JSON.parse(data.toString()) as ClientMessage;
                 this.handleClientMessage(clientId, message);
             } catch (error) {
+                this.metrics.increment('errors');
                 console.error(`SocketManager: Invalid message from ${clientId}`, error);
                 this.sendMessage(ws, {
                     type: 'ERROR',
@@ -77,6 +88,7 @@ export class SocketManager {
         // Gestion de la déconnexion du client
         ws.on('close', () => {
             this.clients.delete(clientId);
+            this.metrics.clientDisconnected();
             this.roomManager.leaveRoom(clientId);
         });
     }
@@ -216,6 +228,7 @@ export class SocketManager {
     public sendMessage(ws: WebSocket, message: ServerMessage): void {
         if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify(message));
+            this.metrics.increment('messagesSent');
         }
     }
 
@@ -229,6 +242,7 @@ export class SocketManager {
         for (const ws of this.clients.values()) {
             if (ws.readyState === WebSocket.OPEN) {
                 ws.send(data);
+                this.metrics.increment('messagesSent');
             }
         }
     }

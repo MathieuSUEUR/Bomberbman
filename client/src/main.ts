@@ -6,6 +6,7 @@ import { eventBus } from './core/EventBus';
 import { calculateMovementDelta } from './core/movement';
 import { InputManager } from './core/InputManager';
 import { SocketManager } from './network/SocketManager';
+import { buildServerUrls } from './network/serverUrl';
 import type { LobbyStatePayload } from '@bomberman/shared';
 
 // 1. Initialisation de l'affichage du Canvas
@@ -30,7 +31,10 @@ export const hudManager = new HudManager(
 
 // 2. Initialisation du clavier et de la connexion WebSocket
 new InputManager();
-new SocketManager('ws://localhost:3000'); // Port 3000 par défaut
+// Le client essaie le port 3000 puis les ports voisins : le serveur bascule
+// automatiquement sur un port libre si 3000 est déjà occupé par une autre app.
+const viteEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
+export const socketManager = new SocketManager(buildServerUrls({ envUrl: viteEnv?.VITE_SERVER_URL }));
 
 // 3. Récupération des éléments HTML du DOM
 const mainMenu = document.getElementById('main-menu')!;
