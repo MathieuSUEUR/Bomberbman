@@ -55,7 +55,10 @@ describe('Client SocketManager - bascule automatique de port', () => {
   it("essaie l'URL suivante quand le port par défaut est indisponible", async () => {
     const manager = new SocketManager(['ws://localhost:3000', 'ws://localhost:3001']);
 
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    const deadline = Date.now() + 1000;
+    while (!manager.isConnected() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
 
     expect(FallbackMockWebSocket.createdUrls).toEqual([
       'ws://localhost:3000',

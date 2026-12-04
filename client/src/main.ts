@@ -34,7 +34,7 @@ new InputManager();
 // Le client essaie le port 3000 puis les ports voisins : le serveur bascule
 // automatiquement sur un port libre si 3000 est déjà occupé par une autre app.
 const viteEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
-new SocketManager(buildServerUrls({ envUrl: viteEnv?.VITE_SERVER_URL }));
+export const socketManager = new SocketManager(buildServerUrls({ envUrl: viteEnv?.VITE_SERVER_URL }));
 
 // 3. Récupération des éléments HTML du DOM
 const mainMenu = document.getElementById('main-menu')!;
