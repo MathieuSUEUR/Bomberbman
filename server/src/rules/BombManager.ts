@@ -10,6 +10,7 @@ import {
     SCORE_VALUES
 } from '@bomberman/shared';
 import { Map as GameMap } from '../map/Map.js';
+import { applyExplosionDamage } from './PlayerDamage.js';
 
 export class BombManager {
     private bombs: BombState[];
@@ -181,12 +182,15 @@ export class BombManager {
 
             for (const [id, player] of players) {
                 if (player.isAlive && player.position.x === pos.x && player.position.y === pos.y) {
-                    // Un joueur invulnerable ignore le souffle
-                    if (currentTick < player.invulnerableUntilTick) continue;
+                    // Dégâts unifiés : une flamme retire au plus une vie et accorde
+                    // l'invulnérabilité en cas de survie (même règle que GameEngine).
+                    const result = applyExplosionDamage(
+                        player,
+                        currentTick,
+                        DEFAULT_GAME_CONFIG.invulnerabilityDurationTicks
+                    );
 
-                    player.lives--;
-                    if (player.lives <= 0) {
-                        player.isAlive = false;
+                    if (result === 'eliminated') {
                         eliminatedPlayers.push(id);
                         if (id !== bomb.ownerId) {
                             const killer = players.get(bomb.ownerId);
@@ -194,8 +198,6 @@ export class BombManager {
                                 killer.score = (killer.score || 0) + SCORE_VALUES.ELIMINATE_PLAYER;
                             }
                         }
-                    } else {
-                        player.invulnerableUntilTick = currentTick + DEFAULT_GAME_CONFIG.invulnerabilityDurationTicks;
                     }
                 }
             }

@@ -20,6 +20,19 @@ import { Map as GameMap } from '../map/Map.js';
 import { generateMap } from '../map/MapGenerator.js';
 import { BombManager } from '../rules/BombManager.js';
 import { PowerUpManager } from '../rules/PowerUpManager.js';
+import { applyExplosionDamage } from '../rules/PlayerDamage.js';
+
+/**
+ * Nombre maximal d'actions en attente dans la file globale.
+ * Protège la mémoire si aucun tick n'est traité (partie terminée, boucle arrêtée).
+ */
+const MAX_PENDING_ACTIONS = 256;
+
+/**
+ * Nombre maximal d'actions en attente pour un même joueur entre deux ticks.
+ * Un client ne peut donc pas saturer la file à lui seul.
+ */
+const MAX_PENDING_ACTIONS_PER_PLAYER = 8;
 
 export class GameEngine extends EventEmitter {
     private tickCount: number;
@@ -74,9 +87,26 @@ export class GameEngine extends EventEmitter {
         return positions;
     }
 
-    /** Ajoute une action de joueur a la file de traitement. */
-    public ajouterAction(action: PlayerAction): void {
+    /**
+     * Ajoute une action de joueur a la file de traitement.
+     * La file est bornée globalement et par joueur pour éviter toute saturation
+     * mémoire (notamment quand la boucle de jeu est arrêtée).
+     *
+     * @returns true si l'action a été acceptée, false si la file est pleine
+     */
+    public ajouterAction(action: PlayerAction): boolean {
+        if (this.actionFile.length >= MAX_PENDING_ACTIONS) return false;
+
+        let pendingForPlayer = 0;
+        for (const pending of this.actionFile) {
+            if (pending.playerId === action.playerId) {
+                pendingForPlayer++;
+                if (pendingForPlayer >= MAX_PENDING_ACTIONS_PER_PLAYER) return false;
+            }
+        }
+
         this.actionFile.push(action);
+        return true;
     }
 
     /**
@@ -340,9 +370,10 @@ export class GameEngine extends EventEmitter {
      * Vérifie si un joueur peut se déplacer vers une case donnée
      * @param targetX La coordonnée X de la case cible
      * @param targetY La coordonnée Y de la case cible
+     * @param player Le joueur qui se déplace (ignoré dans la détection d'occupation)
      * @returns boolean True si le joueur peut se déplacer, false sinon
      */
-    private canMoveTo(targetX: number, targetY: number): boolean {
+    private canMoveTo(targetX: number, targetY: number, player: PlayerState): boolean {
 
         // si la case est un mur ou une bordure, on ne peut pas se déplacer
         if (this.map.get(targetX, targetY) !== CellType.EMPTY) return false;
@@ -353,7 +384,27 @@ export class GameEngine extends EventEmitter {
         );
         if (hasBomb) return false;
 
+        // Deux joueurs vivants ne peuvent jamais partager la même case
+        if (this.isPlayerAt(targetX, targetY, player.id)) return false;
+
         return true;
+    }
+
+    /**
+     * Indique si un joueur vivant (autre que `ignorePlayerId`) occupe une case.
+     */
+    private isPlayerAt(x: number, y: number, ignorePlayerId: string): boolean {
+        for (const other of this.players.values()) {
+            if (
+                other.id !== ignorePlayerId &&
+                other.isAlive &&
+                other.position.x === x &&
+                other.position.y === y
+            ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -387,7 +438,7 @@ export class GameEngine extends EventEmitter {
                 return moved;
         }
 
-        if (!this.canMoveTo(newPos.x, newPos.y)) break;
+        if (!this.canMoveTo(newPos.x, newPos.y, player)) break;
 
         player.position = newPos;
         moved = true;
@@ -401,16 +452,33 @@ export class GameEngine extends EventEmitter {
 }
 
     /**
-     * Vérifie si un joueur se trouve sur une déflagration active et l'élimine le cas échéant
+     * Vérifie si un joueur se trouve sur une déflagration active et lui applique
+     * les mêmes dégâts qu'une explosion classique.
+     *
+     * Une flamme ne tue donc jamais "directement" : elle retire au plus une vie
+     * par joueur et par flamme. L'invulnérabilité accordée en cas de survie
+     * empêche de perdre plusieurs vies sur la même flamme. Les flammes dont
+     * l'expiration tombe sur le tick courant sont ignorées.
+     *
      * @param player Le joueur à vérifier
      */
     private checkPlayerExplosionCollision(player: PlayerState): void {
         const isInExplosion = this.bombManager.getExplosions().some(
-            exp => exp.position.x === player.position.x && exp.position.y === player.position.y
+            exp =>
+                exp.expiresAtTick > this.tickCount &&
+                exp.position.x === player.position.x &&
+                exp.position.y === player.position.y
         );
 
-        if (isInExplosion) {
-            player.isAlive = false;
+        if (!isInExplosion) return;
+
+        const result = applyExplosionDamage(
+            player,
+            this.tickCount,
+            DEFAULT_GAME_CONFIG.invulnerabilityDurationTicks
+        );
+
+        if (result === 'eliminated') {
             this.emit('playerEliminated', { playerId: player.id });
         }
     }
