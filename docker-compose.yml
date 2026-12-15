@@ -7,7 +7,9 @@ services:
       dockerfile: server/Dockerfile
     image: bomberman-arena-server
     ports:
-      - '3000:3000'
+      # Port hôte configurable : si 3000 est déjà pris par un autre projet,
+      # lancer avec SERVER_PORT=3001 docker compose up -d --build --wait
+      - '${SERVER_PORT:-3000}:3000'
     environment:
       - PORT=3000
       - NODE_ENV=production

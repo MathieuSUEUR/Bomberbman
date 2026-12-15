@@ -1,13 +1,26 @@
 import { eventBus } from '../core/EventBus';
 import type { ServerMessage, ActionType } from '@bomberman/shared';
 
+/** Délai maximal pour établir une connexion avant d'essayer l'URL suivante. */
+const CONNECT_TIMEOUT_MS = 1500;
+
 /**
  * Gère la connexion WebSocket avec le serveur de jeu.
  * Traduit les événements internes (eventBus) en messages réseau,
  * et les messages réseau en événements internes.
+ *
+ * Plusieurs URL peuvent être fournies : elles sont essayées dans l'ordre
+ * jusqu'à ce qu'une connexion s'ouvre. Cela permet de retrouver le serveur
+ * même si celui-ci a basculé sur un port voisin (port 3000 déjà occupé).
  */
 export class SocketManager {
-  private socket: WebSocket;
+  private socket: WebSocket | null = null;
+
+  /** URL essayées dans l'ordre. */
+  private readonly urls: string[];
+
+  /** Indique qu'une connexion est actuellement ouverte. */
+  private connected = false;
 
   /** ID unique du joueur attribué par le serveur lors du WELCOME */
   private playerId: string | null = null;
@@ -21,26 +34,89 @@ export class SocketManager {
   /** Indique si la partie est en cours (pour filtrer les actions) */
   private isGameActive = false;
 
-  constructor(url: string) {
-    this.socket = new WebSocket(url);
+  constructor(url: string | string[]) {
+    this.urls = Array.isArray(url) ? url : [url];
+    this.setupEventListeners();
+    this.connect(0);
+  }
 
-    this.socket.onopen = () => {
-      console.info('✅ Connecté au serveur WebSocket !');
+  /**
+   * Tente de se connecter à l'URL d'index donné.
+   * En cas d'échec, passe automatiquement à l'URL suivante.
+   */
+  private connect(index: number): void {
+    if (index >= this.urls.length) {
+      console.warn(
+        `⚠️ Aucun serveur disponible parmi : ${this.urls.join(', ')}. ` +
+          'Démarrez le serveur ou vérifiez le port.',
+      );
+      eventBus.emit('SERVER_STATUS', { connected: false });
+      return;
+    }
+
+    const socket = new WebSocket(this.urls[index]);
+    this.socket = socket;
+
+    /** Passe à l'URL suivante au plus une fois. */
+    let settled = false;
+    let opened = false;
+    let timeout: ReturnType<typeof setTimeout> | null = null;
+
+    const abandon = (): void => {
+      if (settled) return;
+      settled = true;
+      if (timeout) {
+        clearTimeout(timeout);
+        timeout = null;
+      }
+      try {
+        socket.close();
+      } catch {
+        // La fermeture d'un socket déjà fermé ne doit pas interrompre le balayage.
+      }
+      this.connect(index + 1);
+    };
+
+    if (this.urls.length > 1) {
+      timeout = setTimeout(abandon, CONNECT_TIMEOUT_MS);
+    }
+
+    socket.onopen = () => {
+      if (settled) return;
+      settled = true;
+      opened = true;
+      if (timeout) {
+        clearTimeout(timeout);
+        timeout = null;
+      }
+      this.connected = true;
+      console.info(`✅ Connecté au serveur WebSocket (${this.urls[index]}) !`);
       eventBus.emit('SERVER_STATUS', { connected: true });
     };
 
-    this.socket.onerror = () => {
+    socket.onerror = () => {
+      // Avant l'ouverture : on tente silencieusement l'URL suivante.
+      if (!opened) {
+        abandon();
+        return;
+      }
       console.warn('⚠️ Le serveur backend est indisponible ou éteint.');
+      this.connected = false;
       eventBus.emit('SERVER_STATUS', { connected: false });
     };
 
-    this.socket.onclose = () => {
+    socket.onclose = () => {
+      if (!opened) {
+        abandon();
+        return;
+      }
       console.info('🔌 Connexion WebSocket fermée.');
+      this.connected = false;
       eventBus.emit('SERVER_STATUS', { connected: false });
       this.stopMoveLoop();
     };
 
-    this.socket.onmessage = (event: MessageEvent) => {
+    socket.onmessage = (event: MessageEvent) => {
       try {
         const message = JSON.parse(event.data as string) as ServerMessage;
         this.handleServerMessage(message);
@@ -48,8 +124,6 @@ export class SocketManager {
         console.warn('Erreur de parsing du message WebSocket :', err);
       }
     };
-
-    this.setupEventListeners();
   }
 
   /**
@@ -59,7 +133,7 @@ export class SocketManager {
     switch (message.type) {
       case 'WELCOME':
         this.playerId = message.payload.playerId;
-        console.info('🎮 Identifié par le serveur avec l\'ID :', this.playerId);
+        console.info("🎮 Identifié par le serveur avec l'ID :", this.playerId);
         eventBus.emit('WELCOME', message.payload);
         eventBus.emit('PLAYER_ID_ASSIGNED', { playerId: this.playerId });
         break;
@@ -178,7 +252,7 @@ export class SocketManager {
    * Envoie un message au serveur si la connexion est ouverte.
    */
   private sendToServer(message: object): void {
-    if (this.socket.readyState === WebSocket.OPEN) {
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(message));
     }
   }
@@ -188,6 +262,6 @@ export class SocketManager {
   }
 
   public isConnected(): boolean {
-    return this.socket.readyState === WebSocket.OPEN;
+    return this.connected;
   }
 }

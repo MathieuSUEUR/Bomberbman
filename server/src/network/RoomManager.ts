@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { RoomSummary } from '@bomberman/shared';
 import { Room } from './Room.js';
 import { GameEngine } from '../engine/GameEngine.js';
+import { ServerMetrics } from '../metrics/ServerMetrics.js';
 
 export interface CreateRoomOptions {
     id?: string;
@@ -26,6 +27,8 @@ export class RoomManager {
     private rooms: Map<string, Room> = new Map();
     private clientRoomMap: Map<string, string> = new Map();
 
+    constructor(private readonly metrics?: ServerMetrics) {}
+
     /**
      * Crée une nouvelle salle de jeu avec des options spécifiques.
      */
@@ -37,9 +40,11 @@ export class RoomManager {
             name,
             options?.engine,
             options?.isPermanent ?? false,
-            options?.maxPlayers ?? 4
+            options?.maxPlayers ?? 4,
+            this.metrics
         );
         this.rooms.set(id, room);
+        this.metrics?.increment('roomsCreated');
         console.info(`RoomManager: Room created [${id}] "${name}"`);
         return room;
     }
@@ -118,6 +123,7 @@ export class RoomManager {
             if (room.isEmpty() && !room.isPermanent) {
                 room.destroy();
                 this.rooms.delete(roomId);
+                this.metrics?.increment('roomsDestroyed');
                 console.info(`RoomManager: Room [${roomId}] deleted because it became empty.`);
             }
             return room;

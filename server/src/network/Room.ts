@@ -6,6 +6,7 @@ import {
     RoomSummary
 } from '@bomberman/shared';
 import { GameEngine } from '../engine/GameEngine.js';
+import { ServerMetrics } from '../metrics/ServerMetrics.js';
 
 /**
  * Représente un salon de jeu isolé (Room).
@@ -20,19 +21,22 @@ export class Room {
 
     private clients: Map<string, WebSocket> = new Map();
     private lobbyPlayers: LobbyPlayer[] = [];
+    private metrics?: ServerMetrics;
 
     constructor(
         id: string,
         name?: string,
         engine?: GameEngine,
         isPermanent: boolean = false,
-        maxPlayers: number = 4
+        maxPlayers: number = 4,
+        metrics?: ServerMetrics
     ) {
         this.id = id;
         this.name = name || (id === 'default' ? 'Salon Principal' : `Salon ${id}`);
         this.engine = engine || new GameEngine();
         this.isPermanent = isPermanent;
         this.maxPlayers = maxPlayers;
+        this.metrics = metrics;
 
         this.setupEngineListeners();
     }
@@ -43,6 +47,7 @@ export class Room {
      */
     private setupEngineListeners(): void {
         this.engine.on('tick', (state) => {
+            this.metrics?.increment('ticks');
             this.broadcast({
                 type: 'GAME_STATE',
                 payload: state
@@ -50,6 +55,7 @@ export class Room {
         });
 
         this.engine.on('bombExploded', (payload) => {
+            this.metrics?.increment('bombsExploded');
             this.broadcast({
                 type: 'BOMB_EXPLODED',
                 payload
@@ -57,13 +63,19 @@ export class Room {
         });
 
         this.engine.on('playerEliminated', (payload) => {
+            this.metrics?.increment('playersEliminated');
             this.broadcast({
                 type: 'PLAYER_ELIMINATED',
                 payload
             });
         });
 
+        this.engine.on('powerUpCollected', () => {
+            this.metrics?.increment('powerUpsCollected');
+        });
+
         this.engine.on('gameOver', (payload) => {
+            this.metrics?.increment('gamesFinished');
             this.broadcast({
                 type: 'GAME_OVER',
                 payload
@@ -123,10 +135,11 @@ export class Room {
      * Transmet une action de joueur au moteur de cette salle.
      */
     public handleAction(clientId: string, actionType: ActionType): void {
-        this.engine.ajouterAction({
+        const accepted = this.engine.ajouterAction({
             playerId: clientId,
             actionType
         });
+        this.metrics?.increment(accepted ? 'actionsAccepted' : 'actionsRejected');
     }
 
     /**
@@ -158,6 +171,7 @@ export class Room {
             }
 
             this.engine.initPlayers(this.lobbyPlayers);
+            this.metrics?.increment('gamesStarted');
             const initialState = this.engine.obtenirEtatActuel();
 
             this.broadcast({
