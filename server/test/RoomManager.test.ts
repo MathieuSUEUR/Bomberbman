@@ -375,11 +375,13 @@ describe('RoomManager - Limite de salons et réouverture après une partie', () 
     roomManager.destroyAll();
   });
 
-  it('un JOIN vers le salon où l on est déjà ne le détruit pas', () => {
+  it('un JOIN vers le salon où l on est déjà ne le détruit pas et renvoie l état du salon', () => {
     const roomManager = new RoomManager();
     roomManager.createRoom({ id: 'PERSO', name: 'Salon de Zoé' });
-    roomManager.joinRoom('c1', openSocket(), 'Zoé', 'PERSO');
+    const socket = openSocket();
+    roomManager.joinRoom('c1', socket, 'Zoé', 'PERSO');
     const room = roomManager.getRoom('PERSO');
+    vi.mocked(socket.send).mockClear();
 
     const result = roomManager.joinRoom('c1', openSocket(), 'Zoé', 'PERSO');
 
@@ -387,6 +389,10 @@ describe('RoomManager - Limite de salons et réouverture après une partie', () 
     expect(roomManager.getRoom('PERSO')).toBe(room);
     expect(room?.name).toBe('Salon de Zoé');
     expect(room?.getLobbyPlayers()).toHaveLength(1);
+
+    // Le client attend un LOBBY_STATE pour quitter son écran d'attente
+    const sentTypes = vi.mocked(socket.send).mock.calls.map(([data]) => JSON.parse(String(data)).type);
+    expect(sentTypes).toEqual(['LOBBY_STATE']);
     roomManager.destroyAll();
   });
 

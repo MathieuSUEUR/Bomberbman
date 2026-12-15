@@ -126,4 +126,32 @@ describe('SocketManager - résilience réseau', () => {
       await limitedServer.close();
     }
   });
+
+  it('accepte toujours LEAVE, même quota épuisé, pour ne pas laisser de joueur fantôme', async () => {
+    const limitedServer = new SocketManager(0, undefined, undefined, {
+      roomMessageRate: { burst: 2, perSecond: 0 },
+    });
+    await limitedServer.waitUntilReady();
+
+    try {
+      const { client, playerId } = await TestClient.connect(limitedServer.getPort());
+
+      client.send({ type: 'JOIN', payload: { name: 'Alice', roomId: 'FANTOME' } });
+      await client.waitFor('LOBBY_STATE');
+      client.send({ type: 'READY', payload: { isReady: true } });
+      await client.waitFor('LOBBY_STATE');
+      client.send({ type: 'READY', payload: { isReady: false } });
+      await expect(client.waitFor('ERROR')).resolves.toMatchObject({ payload: { code: 'RATE_LIMITED' } });
+
+      client.send({ type: 'LEAVE' });
+      // Les messages d'une connexion sont traités dans l'ordre : le PONG prouve que LEAVE est passé
+      client.send({ type: 'PING', payload: { timestamp: 5 } });
+      await client.waitFor('PONG');
+
+      expect(limitedServer.getRoomManager().getRoomByClientId(playerId)).toBeUndefined();
+      client.close();
+    } finally {
+      await limitedServer.close();
+    }
+  });
 });

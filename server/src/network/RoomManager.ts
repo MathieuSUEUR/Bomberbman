@@ -108,6 +108,7 @@ export class RoomManager {
 
     /**
      * Ajoute un joueur dans une salle désignée (ou 'default' par défaut).
+     * Tout JOIN accepté est suivi d'un LOBBY_STATE : le client attend cette réponse pour quitter le menu.
      */
     public joinRoom(
         clientId: string,
@@ -118,8 +119,10 @@ export class RoomManager {
         const targetId = this.normalizeRoomId(roomId);
         const currentRoom = this.getRoomByClientId(clientId);
 
-        // Rejoindre le salon où l'on est déjà ne change rien (et ne doit surtout pas le détruire)
+        // Rejoindre le salon où l'on est déjà ne change rien (et ne doit surtout pas le détruire),
+        // mais le client doit quand même recevoir l'état du salon pour ne pas rester en attente.
         if (currentRoom?.id === targetId) {
+            currentRoom.broadcastLobbyState();
             return { success: true, room: currentRoom };
         }
 

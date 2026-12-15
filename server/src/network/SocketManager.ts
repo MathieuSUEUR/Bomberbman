@@ -14,10 +14,13 @@ const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
  * Messages soumis au quota par connexion : chacun peut créer ou détruire un salon
  * (et donc un moteur de jeu) ou diffuser l'état du lobby à tous ses joueurs.
  * Les ACTION sont déjà bornées par la file du moteur, et PING ne coûte qu'une réponse.
+ *
+ * LEAVE n'est jamais limité : un départ refusé laisserait dans le salon un joueur fantôme,
+ * jamais prêt, qui empêcherait les autres de lancer la partie. Il n'a d'effet qu'une fois
+ * par JOIN, lui-même limité.
  */
 const RATE_LIMITED_MESSAGE_TYPES: ReadonlySet<ClientMessage['type']> = new Set([
     'JOIN',
-    'LEAVE',
     'READY',
     'LIST_ROOMS',
     'CREATE_ROOM'
