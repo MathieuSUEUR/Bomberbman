@@ -46,6 +46,12 @@ describe('parseServerMessage - validation des messages du serveur', () => {
   it.each([
     ['grille non numérique', { grid: [['x']] }],
     ['joueur sans position', { players: { p1: { ...createPlayer(), position: null } } }],
+    // Compteurs lus par le HUD : un champ manquant afficherait « NaN »
+    ['score manquant', { players: { p1: { ...createPlayer(), score: undefined } } }],
+    ['vies négatives', { players: { p1: { ...createPlayer(), lives: -1 } } }],
+    ['stock de bombes non entier', { players: { p1: { ...createPlayer(), bombStock: 1.5 } } }],
+    ['maximum de bombes textuel', { players: { p1: { ...createPlayer(), maxBombs: '3' } } }],
+    ['tick absent', { tick: undefined }],
     ['bombe sans position', { bombs: [{ id: 'b1' }] }],
     ['explosions absentes', { explosions: undefined }],
     ['bonus mal formés', { powerUps: [{ type: 'EXTRA_BOMB' }] }],

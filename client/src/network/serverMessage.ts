@@ -23,8 +23,10 @@ const ERROR_CODES: readonly ErrorCode[] = [
  * Valide un message reçu du serveur avant qu'il n'atteigne le reste du client.
  *
  * Le serveur fait autorité, mais un message inattendu (version différente du serveur,
- * serveur tiers via `?server=`) ne doit pas faire planter le rendu : on vérifie les champs
- * que le client utilise, puis on reconstruit le message à partir de ces champs.
+ * serveur tiers via `?server=`) ne doit pas faire planter le rendu.
+ * - Les messages simples (WELCOME, ERROR, PLAYER_ELIMINATED...) sont reconstruits champ par champ.
+ * - Les états riches (lobby, état de partie, fin de partie) sont transmis tels quels, une fois
+ *   vérifiés tous les champs que le client lit : ses vues ne lisent jamais un champ non vérifié.
  *
  * @param raw - Le texte brut reçu sur le WebSocket.
  * @returns Le message typé, ou null s'il est invalide ou non utilisé par le client.
@@ -126,22 +128,34 @@ function isLobbyState(value: unknown): value is LobbyStatePayload {
   );
 }
 
-/** Vérifie les champs du GameState que la vue lit : grille, joueurs, bombes, explosions. */
+function isNonNegativeInteger(value: unknown): boolean {
+  return Number.isSafeInteger(value) && Number(value) >= 0;
+}
+
+/** Vérifie les champs d'un joueur lus par le rendu (identité, position) et par le HUD (compteurs). */
+function isPlayerState(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.isAlive === 'boolean' &&
+    isPosition(value.position) &&
+    isNonNegativeInteger(value.score) &&
+    isNonNegativeInteger(value.lives) &&
+    isNonNegativeInteger(value.bombStock) &&
+    isNonNegativeInteger(value.maxBombs)
+  );
+}
+
+/** Vérifie les champs du GameState que les vues lisent : tick, grille, joueurs, bombes, explosions, bonus. */
 function isGameState(value: unknown): value is GameState {
-  if (!isRecord(value) || typeof value.tick !== 'number' || !isRecord(value.players)) return false;
+  if (!isRecord(value) || !isNonNegativeInteger(value.tick) || !isRecord(value.players)) return false;
 
   const isGrid =
     Array.isArray(value.grid) &&
     value.grid.every((row) => Array.isArray(row) && row.every((cell) => typeof cell === 'number'));
 
-  const arePlayersValid = Object.values(value.players).every(
-    (player) =>
-      isRecord(player) &&
-      typeof player.id === 'string' &&
-      typeof player.name === 'string' &&
-      typeof player.isAlive === 'boolean' &&
-      isPosition(player.position),
-  );
+  const arePlayersValid = Object.values(value.players).every(isPlayerState);
 
   const isPositionList = (list: unknown): boolean => Array.isArray(list) && list.every(hasPosition);
   const arePowerUpsValid = value.powerUps === undefined || isPositionList(value.powerUps);
