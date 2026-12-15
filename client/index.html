@@ -2,6 +2,14 @@
 <html lang="fr">
   <head>
     <meta charset="UTF-8" />
+    <!--
+      Politique de sécurité du contenu : seuls les scripts de l'application s'exécutent.
+      connect-src autorise les WebSockets du serveur de jeu ; les polices viennent de Google Fonts.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Bomberman Arena - Jeu multijoueur d'action et stratégie</title>
     <meta
