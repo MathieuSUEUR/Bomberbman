@@ -18,6 +18,8 @@ export class Room {
     public readonly engine: GameEngine;
     public readonly isPermanent: boolean;
     public readonly maxPlayers: number;
+    /** Date de création (ms) : un salon vide récent n'est pas libéré tout de suite, son créateur doit pouvoir le rejoindre. */
+    public readonly createdAt: number = Date.now();
 
     private clients: Map<string, WebSocket> = new Map();
     private lobbyPlayers: LobbyPlayer[] = [];
@@ -133,8 +135,15 @@ export class Room {
 
     /**
      * Transmet une action de joueur au moteur de cette salle.
+     * Hors partie (lobby ou partie terminée), l'action est rejetée : sinon elle resterait en file
+     * et s'exécuterait au premier tick, avant que les autres joueurs aient pu agir.
      */
     public handleAction(clientId: string, actionType: ActionType): void {
+        if (this.engine.getStatus() !== 'IN_PROGRESS') {
+            this.metrics?.increment('actionsRejected');
+            return;
+        }
+
         const accepted = this.engine.enqueueAction({
             playerId: clientId,
             actionType

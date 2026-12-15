@@ -27,23 +27,48 @@ export interface JoinRoomResult {
 export const DEFAULT_MAX_ROOMS = 20;
 
 /**
+ * Délai pendant lequel un salon vide reste réservé : le joueur qui vient de le créer (ROOM_CREATED)
+ * a le temps de le rejoindre avant qu'il puisse être libéré pour faire de la place.
+ */
+export const DEFAULT_EMPTY_ROOM_GRACE_MS = 30_000;
+
+export interface RoomManagerOptions {
+    /** Nombre maximal de salons simultanés (salon principal compris). */
+    maxRooms?: number;
+    /** Durée minimale (ms) avant qu'un salon vide jamais rejoint puisse être libéré. */
+    emptyRoomGraceMs?: number;
+}
+
+/**
  * Gère le cycle de vie de multiples salles de jeu (Rooms),
  * l'assignation des joueurs aux salles et l'isolation des parties.
  */
 export class RoomManager {
     private rooms: Map<string, Room> = new Map();
     private clientRoomMap: Map<string, string> = new Map();
+    private readonly maxRooms: number;
+    private readonly emptyRoomGraceMs: number;
 
     constructor(
         private readonly metrics?: ServerMetrics,
-        private readonly maxRooms: number = DEFAULT_MAX_ROOMS
-    ) {}
+        options: RoomManagerOptions = {}
+    ) {
+        this.maxRooms = options.maxRooms ?? DEFAULT_MAX_ROOMS;
+        this.emptyRoomGraceMs = options.emptyRoomGraceMs ?? DEFAULT_EMPTY_ROOM_GRACE_MS;
+    }
 
     /**
      * Crée une nouvelle salle de jeu avec des options spécifiques.
+     *
+     * @throws Error si un salon porte déjà l'identifiant demandé : un salon existant
+     * (et ses joueurs) ne doit jamais être écrasé.
      */
     public createRoom(options?: CreateRoomOptions): Room {
-        const id = options?.id || `ROOM-${randomUUID().slice(0, 4).toUpperCase()}`;
+        const id = options?.id || this.generateRoomId();
+        if (this.rooms.has(id)) {
+            throw new Error(`RoomManager: le salon [${id}] existe déjà.`);
+        }
+
         const name = options?.name || (id === 'default' ? 'Salon Principal' : `Salon ${id}`);
         const room = new Room(
             id,
@@ -90,13 +115,18 @@ export class RoomManager {
         playerName: string,
         roomId?: string
     ): JoinRoomResult {
-        // Si le joueur était déjà dans une autre salle, il la quitte
-        if (this.clientRoomMap.has(clientId)) {
-            this.leaveRoom(clientId);
+        const targetId = this.normalizeRoomId(roomId);
+        const currentRoom = this.getRoomByClientId(clientId);
+
+        // Rejoindre le salon où l'on est déjà ne change rien (et ne doit surtout pas le détruire)
+        if (currentRoom?.id === targetId) {
+            return { success: true, room: currentRoom };
         }
 
-        const targetId = this.normalizeRoomId(roomId);
-        if (!this.rooms.has(targetId) && !this.hasCapacityForNewRoom()) {
+        // Toutes les vérifications ont lieu AVANT de quitter le salon courant :
+        // un JOIN refusé ne doit ni éjecter le joueur ni l'éliminer de sa partie.
+        const existingRoom = this.rooms.get(targetId);
+        if (!existingRoom && !this.hasCapacityForNewRoom()) {
             return {
                 success: false,
                 code: 'ROOM_LIMIT_REACHED',
@@ -104,9 +134,8 @@ export class RoomManager {
             };
         }
 
-        const room = this.getOrCreateRoom(targetId);
-        if (!room.canJoin()) {
-            const isFull = room.getLobbyPlayers().length >= room.maxPlayers;
+        if (existingRoom && !existingRoom.canJoin()) {
+            const isFull = existingRoom.getLobbyPlayers().length >= existingRoom.maxPlayers;
             return {
                 success: false,
                 code: 'JOIN_REFUSED',
@@ -114,6 +143,11 @@ export class RoomManager {
             };
         }
 
+        if (currentRoom) {
+            this.leaveRoom(clientId);
+        }
+
+        const room = this.getOrCreateRoom(targetId);
         const joined = room.addPlayer(clientId, ws, playerName);
         if (joined) {
             this.clientRoomMap.set(clientId, room.id);
@@ -128,8 +162,8 @@ export class RoomManager {
     }
 
     /**
-     * Indique si un nouveau salon peut être créé. Quand la limite est atteinte,
-     * les salons vides non permanents (créés puis jamais rejoints) sont d'abord libérés.
+     * Indique si un nouveau salon peut être créé. Quand la limite est atteinte, les salons vides
+     * non permanents (créés puis jamais rejoints) depuis plus du délai de grâce sont d'abord libérés.
      */
     public hasCapacityForNewRoom(): boolean {
         if (this.rooms.size < this.maxRooms) return true;
@@ -143,10 +177,21 @@ export class RoomManager {
         return roomId && roomId.trim().length > 0 ? roomId.trim() : 'default';
     }
 
-    /** Supprime les salons vides et non permanents. */
+    /** Tire un identifiant de salon libre (« ROOM-XXXX ») : un tirage déjà pris est refait. */
+    private generateRoomId(): string {
+        let id: string;
+        do {
+            id = `ROOM-${randomUUID().slice(0, 4).toUpperCase()}`;
+        } while (this.rooms.has(id));
+        return id;
+    }
+
+    /** Supprime les salons vides, non permanents et plus anciens que le délai de grâce. */
     private pruneEmptyRooms(): void {
+        const now = Date.now();
         for (const [roomId, room] of this.rooms) {
-            if (room.isEmpty() && !room.isPermanent) {
+            const isAbandoned = now - room.createdAt >= this.emptyRoomGraceMs;
+            if (room.isEmpty() && !room.isPermanent && isAbandoned) {
                 this.deleteRoom(roomId, room);
             }
         }
