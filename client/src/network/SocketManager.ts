@@ -1,8 +1,15 @@
-import { eventBus } from '../core/EventBus';
-import type { ServerMessage, ActionType } from '@bomberman/shared';
+import type { ActionType, ClientMessage, Direction, ServerMessage } from '@bomberman/shared';
+import { DEFAULT_GAME_CONFIG } from '@bomberman/shared';
+import { eventBus, type EventBus } from '../core/EventBus';
+import type { ClientEvents, UserAction } from '../core/events';
+import { pickDirection, toMoveAction } from '../core/directions';
+import { parseServerMessage } from './serverMessage';
 
 /** Délai maximal pour établir une connexion avant d'essayer l'URL suivante. */
 const CONNECT_TIMEOUT_MS = 1500;
+
+/** Intervalle d'envoi des déplacements : un par tick du serveur (20 ticks/s, soit 50 ms). */
+const MOVE_SEND_INTERVAL_MS = 1000 / DEFAULT_GAME_CONFIG.tickRate;
 
 /**
  * Gère la connexion WebSocket avec le serveur de jeu.
@@ -26,7 +33,7 @@ export class SocketManager {
   private playerId: string | null = null;
 
   /** Directions actuellement enfoncées pour l'envoi continu d'actions */
-  private activeDirections = new Set<string>();
+  private activeDirections = new Set<Direction>();
 
   /** Intervalle d'envoi des actions de déplacement au serveur */
   private moveInterval: ReturnType<typeof setInterval> | null = null;
@@ -34,7 +41,10 @@ export class SocketManager {
   /** Indique si la partie est en cours (pour filtrer les actions) */
   private isGameActive = false;
 
-  constructor(url: string | string[]) {
+  constructor(
+    url: string | string[],
+    private readonly bus: EventBus<ClientEvents> = eventBus,
+  ) {
     this.urls = Array.isArray(url) ? url : [url];
     this.setupEventListeners();
     this.connect(0);
@@ -50,7 +60,7 @@ export class SocketManager {
         `⚠️ Aucun serveur disponible parmi : ${this.urls.join(', ')}. ` +
           'Démarrez le serveur ou vérifiez le port.',
       );
-      eventBus.emit('SERVER_STATUS', { connected: false });
+      this.bus.emit('SERVER_STATUS', { connected: false });
       return;
     }
 
@@ -91,7 +101,7 @@ export class SocketManager {
       }
       this.connected = true;
       console.info(`✅ Connecté au serveur WebSocket (${this.urls[index]}) !`);
-      eventBus.emit('SERVER_STATUS', { connected: true });
+      this.bus.emit('SERVER_STATUS', { connected: true });
     };
 
     socket.onerror = () => {
@@ -102,7 +112,7 @@ export class SocketManager {
       }
       console.warn('⚠️ Le serveur backend est indisponible ou éteint.');
       this.connected = false;
-      eventBus.emit('SERVER_STATUS', { connected: false });
+      this.bus.emit('SERVER_STATUS', { connected: false });
     };
 
     socket.onclose = () => {
@@ -112,17 +122,18 @@ export class SocketManager {
       }
       console.info('🔌 Connexion WebSocket fermée.');
       this.connected = false;
-      eventBus.emit('SERVER_STATUS', { connected: false });
+      this.isGameActive = false;
+      this.bus.emit('SERVER_STATUS', { connected: false });
       this.stopMoveLoop();
     };
 
     socket.onmessage = (event: MessageEvent) => {
-      try {
-        const message = JSON.parse(event.data as string) as ServerMessage;
-        this.handleServerMessage(message);
-      } catch (err) {
-        console.warn('Erreur de parsing du message WebSocket :', err);
+      const message = parseServerMessage(String(event.data));
+      if (!message) {
+        console.warn('Message serveur ignoré : format inattendu ou type non géré.');
+        return;
       }
+      this.handleServerMessage(message);
     };
   }
 
@@ -134,45 +145,44 @@ export class SocketManager {
       case 'WELCOME':
         this.playerId = message.payload.playerId;
         console.info("🎮 Identifié par le serveur avec l'ID :", this.playerId);
-        eventBus.emit('WELCOME', message.payload);
-        eventBus.emit('PLAYER_ID_ASSIGNED', { playerId: this.playerId });
+        this.bus.emit('WELCOME', message.payload);
         break;
 
       case 'LOBBY_STATE':
-        eventBus.emit('LOBBY_STATE', message.payload);
+        this.bus.emit('LOBBY_STATE', message.payload);
         break;
 
       case 'GAME_START':
         this.isGameActive = true;
         this.startMoveLoop();
-        eventBus.emit('GAME_START', message.payload);
+        this.bus.emit('GAME_START', message.payload);
         break;
 
       case 'GAME_STATE':
-        eventBus.emit('GAME_STATE_UPDATE', message.payload);
+        this.bus.emit('GAME_STATE_UPDATE', message.payload);
         break;
 
       case 'BOMB_EXPLODED':
-        eventBus.emit('BOMB_EXPLODED', message.payload);
+        this.bus.emit('BOMB_EXPLODED', message.payload);
         break;
 
       case 'PLAYER_ELIMINATED':
-        eventBus.emit('PLAYER_ELIMINATED', message.payload);
+        this.bus.emit('PLAYER_ELIMINATED', message.payload);
         break;
 
       case 'GAME_OVER':
         this.isGameActive = false;
         this.stopMoveLoop();
-        eventBus.emit('GAME_OVER', message.payload);
+        this.bus.emit('GAME_OVER', message.payload);
         break;
 
       case 'ERROR':
         console.warn('⚠️ Erreur serveur :', message.payload.message);
-        eventBus.emit('SERVER_ERROR', message.payload);
+        this.bus.emit('SERVER_ERROR', message.payload);
         break;
 
-      case 'PONG':
-        // Latence reçue, rien à faire ici
+      default:
+        // PONG, ROOM_LIST, ROOM_CREATED : rien à faire côté interface pour l'instant
         break;
     }
   }
@@ -181,53 +191,51 @@ export class SocketManager {
    * Configure les écouteurs d'événements internes à transmettre au serveur.
    */
   private setupEventListeners(): void {
-    // Rejoindre le lobby
-    eventBus.on('JOIN_LOBBY', (payload: unknown) => {
-      const data = payload as { name: string; roomId?: string };
-      this.sendToServer({ type: 'JOIN', payload: { name: data.name, roomId: data.roomId } });
+    this.bus.on('JOIN_LOBBY', ({ name, roomId }) => {
+      this.sendToServer({ type: 'JOIN', payload: roomId ? { name, roomId } : { name } });
     });
 
-    // Mettre à jour le statut prêt
-    eventBus.on('SET_READY', (payload: unknown) => {
-      const data = payload as { isReady: boolean };
-      this.sendToServer({ type: 'READY', payload: { isReady: data.isReady } });
+    this.bus.on('SET_READY', ({ isReady }) => {
+      this.sendToServer({ type: 'READY', payload: { isReady } });
     });
 
-    // Écoute des touches directionnelles
-    eventBus.on('USER_ACTION', (action: unknown) => {
-      const kbAction = action as { type: string; payload: { direction?: string } };
-
-      if (kbAction.type === 'MOVE_START' && kbAction.payload.direction) {
-        this.activeDirections.add(kbAction.payload.direction);
-      } else if (kbAction.type === 'MOVE_END' && kbAction.payload.direction) {
-        this.activeDirections.delete(kbAction.payload.direction);
-      } else if (kbAction.type === 'PLACE_BOMB') {
-        // Pose de bombe : action immédiate
-        this.sendAction('PLACE_BOMB');
-      }
+    // Quitter le salon (lobby ou partie en cours) : le serveur libère la place immédiatement
+    this.bus.on('LEAVE_ROOM', () => {
+      this.isGameActive = false;
+      this.stopMoveLoop();
+      this.sendToServer({ type: 'LEAVE' });
     });
+
+    this.bus.on('USER_ACTION', (action) => this.handleUserAction(action));
+  }
+
+  /** Mémorise les directions enfoncées ; la bombe part immédiatement, en partie seulement. */
+  private handleUserAction(action: UserAction): void {
+    switch (action.type) {
+      case 'MOVE_START':
+        this.activeDirections.add(action.direction);
+        break;
+      case 'MOVE_END':
+        this.activeDirections.delete(action.direction);
+        break;
+      case 'PLACE_BOMB':
+        if (this.isGameActive) this.sendAction('PLACE_BOMB');
+        break;
+    }
   }
 
   /**
-   * Démarre la boucle d'envoi des déplacements au serveur (calée sur le tick rate du serveur).
-   * Le serveur tourne à 20 ticks/s → on envoie toutes les 50ms.
+   * Démarre la boucle d'envoi des déplacements au serveur, calée sur son tick rate :
+   * tant qu'une touche est enfoncée, une demande de déplacement part à chaque tick.
    */
   private startMoveLoop(): void {
     if (this.moveInterval) return;
     this.moveInterval = setInterval(() => {
       if (!this.isGameActive) return;
 
-      // Priorité : UP > DOWN > LEFT > RIGHT (une seule direction par tick)
-      if (this.activeDirections.has('UP')) {
-        this.sendAction('MOVE_UP');
-      } else if (this.activeDirections.has('DOWN')) {
-        this.sendAction('MOVE_DOWN');
-      } else if (this.activeDirections.has('LEFT')) {
-        this.sendAction('MOVE_LEFT');
-      } else if (this.activeDirections.has('RIGHT')) {
-        this.sendAction('MOVE_RIGHT');
-      }
-    }, 50); // 20 fois par seconde = 50ms
+      const direction = pickDirection(this.activeDirections);
+      if (direction) this.sendAction(toMoveAction(direction));
+    }, MOVE_SEND_INTERVAL_MS);
   }
 
   /**
@@ -251,7 +259,7 @@ export class SocketManager {
   /**
    * Envoie un message au serveur si la connexion est ouverte.
    */
-  private sendToServer(message: object): void {
+  private sendToServer(message: ClientMessage): void {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(message));
     }

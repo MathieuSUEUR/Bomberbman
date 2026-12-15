@@ -1,4 +1,6 @@
-import { eventBus } from '../core/EventBus';
+import { DEFAULT_GAME_CONFIG, type GameState } from '@bomberman/shared';
+import { eventBus, type EventBus } from '../core/EventBus';
+import type { ClientEvents } from '../core/events';
 
 export interface HudData {
   timerSeconds: number;
@@ -37,13 +39,17 @@ export class HudManager {
   private isTimerRunning = false;
   private localPlayerId: string | null = null;
 
-  constructor(parent?: HTMLElement | null, options: HudOptions = {}) {
+  constructor(
+    parent?: HTMLElement | null,
+    options: HudOptions = {},
+    private readonly bus: EventBus<ClientEvents> = eventBus,
+  ) {
     this.timerSeconds = options.initialTimerSeconds ?? 0;
     this.score = options.initialScore ?? 0;
     this.availableBombs = options.initialBombs ?? 1;
     this.maxBombs = options.initialMaxBombs ?? 1;
-    this.lives = options.initialLives ?? 3;
-    this.maxLives = options.initialMaxLives ?? 3;
+    this.lives = options.initialLives ?? DEFAULT_GAME_CONFIG.startingLives;
+    this.maxLives = options.initialMaxLives ?? DEFAULT_GAME_CONFIG.startingLives;
 
     if (typeof document !== 'undefined' && parent) {
       this.container = document.createElement('div');
@@ -129,70 +135,59 @@ export class HudManager {
   }
 
   private setupEventListeners(): void {
-    eventBus.on('HUD_UPDATE_SCORE', (payload: unknown) => {
-      const data = payload as { score?: number; delta?: number };
-      if (typeof data?.score === 'number') {
-        this.setScore(data.score);
-      } else if (typeof data?.delta === 'number') {
-        this.addScore(data.delta);
+    this.bus.on('HUD_UPDATE_SCORE', ({ score, delta }) => {
+      if (typeof score === 'number') {
+        this.setScore(score);
+      } else if (typeof delta === 'number') {
+        this.addScore(delta);
       }
     });
 
-    eventBus.on('HUD_UPDATE_LIVES', (payload: unknown) => {
-      const data = payload as { lives?: number; maxLives?: number; delta?: number };
-      if (typeof data?.maxLives === 'number') {
-        this.setMaxLives(data.maxLives);
+    this.bus.on('HUD_UPDATE_LIVES', ({ lives, maxLives, delta }) => {
+      if (typeof maxLives === 'number') {
+        this.setMaxLives(maxLives);
       }
-      if (typeof data?.lives === 'number') {
-        this.setLives(data.lives);
-      } else if (typeof data?.delta === 'number') {
-        this.setLives(this.lives + data.delta);
-      }
-    });
-
-    eventBus.on('HUD_UPDATE_BOMBS', (payload: unknown) => {
-      const data = payload as { available?: number; max?: number; delta?: number };
-      if (typeof data?.max === 'number') {
-        this.setMaxBombs(data.max);
-      }
-      if (typeof data?.available === 'number') {
-        this.setBombs(data.available);
-      } else if (typeof data?.delta === 'number') {
-        this.setBombs(this.availableBombs + data.delta);
+      if (typeof lives === 'number') {
+        this.setLives(lives);
+      } else if (typeof delta === 'number') {
+        this.setLives(this.lives + delta);
       }
     });
 
-    eventBus.on('HUD_TIMER_START', () => {
+    this.bus.on('HUD_UPDATE_BOMBS', ({ available, max, delta }) => {
+      if (typeof max === 'number') {
+        this.setMaxBombs(max);
+      }
+      if (typeof available === 'number') {
+        this.setBombs(available);
+      } else if (typeof delta === 'number') {
+        this.setBombs(this.availableBombs + delta);
+      }
+    });
+
+    this.bus.on('HUD_TIMER_START', () => {
       this.startTimer();
     });
 
-    eventBus.on('HUD_TIMER_STOP', () => {
+    this.bus.on('HUD_TIMER_STOP', () => {
       this.stopTimer();
     });
 
-    eventBus.on('HUD_TIMER_RESET', (payload?: unknown) => {
-      const data = payload as { seconds?: number } | undefined;
-      this.resetTimer(data?.seconds ?? 0);
+    this.bus.on('HUD_TIMER_RESET', ({ seconds }) => {
+      this.resetTimer(seconds);
     });
 
-    eventBus.on('GAME_OVER', () => {
+    this.bus.on('GAME_OVER', () => {
       this.stopTimer();
     });
 
-    // Écoute de l'attribution de l'ID du joueur local
-    eventBus.on('WELCOME', (payload: unknown) => {
-      const data = payload as { playerId: string };
-      if (data?.playerId) this.localPlayerId = data.playerId;
+    // Attribution de l'ID du joueur local, pour afficher ses propres statistiques
+    this.bus.on('WELCOME', ({ playerId }) => {
+      this.localPlayerId = playerId;
     });
 
-    eventBus.on('PLAYER_ID_ASSIGNED', (payload: unknown) => {
-      const data = payload as { playerId: string };
-      if (data?.playerId) this.localPlayerId = data.playerId;
-    });
-
-    // Écoute de l'état de jeu pour synchroniser les informations quand disponibles
-    eventBus.on('GAME_STATE_UPDATE', (payload: unknown) => {
-      this.handleGameState(payload);
+    this.bus.on('GAME_STATE_UPDATE', (state) => {
+      this.handleGameState(state);
     });
   }
 
@@ -200,85 +195,23 @@ export class HudManager {
     this.localPlayerId = id;
   }
 
-  public handleGameState(state: unknown): void {
-    if (!state || typeof state !== 'object') return;
-    const s = state as Record<string, unknown>;
+  /**
+   * Synchronise le HUD avec l'état reçu : chrono déduit du tick, et statistiques du joueur
+   * local (ou du premier joueur, par exemple en mode Entraînement).
+   */
+  public handleGameState(state: GameState): void {
+    this.setTimer(Math.floor(state.tick / DEFAULT_GAME_CONFIG.tickRate));
 
-    // Si le serveur fournit des ticks et un tickRate
-    if (typeof s.tick === 'number') {
-      const tickRate = 20; // Default tick rate
-      const seconds = Math.floor(s.tick / tickRate);
-      this.setTimer(seconds);
-    }
+    const localPlayer = this.localPlayerId ? state.players[this.localPlayerId] : undefined;
+    const player = localPlayer ?? Object.values(state.players)[0];
+    if (!player) return;
 
-    // Si on a un dictionnaire de joueurs ou une liste
-    if (s.players) {
-      if (Array.isArray(s.players)) {
-        // En mode mock local, ou format liste
-        const p1 = s.players[0] as
-          | {
-              currentBombs?: number;
-              bombStock?: number;
-              maxBombs?: number;
-              score?: number;
-              lives?: number;
-              isAlive?: boolean;
-            }
-          | undefined;
-        if (p1) {
-          if (typeof p1.score === 'number') this.setScore(p1.score);
-          if (typeof p1.maxBombs === 'number') this.setMaxBombs(p1.maxBombs);
-          if (typeof p1.bombStock === 'number') {
-            this.setBombs(p1.bombStock);
-          } else if (typeof p1.currentBombs === 'number' && typeof p1.maxBombs === 'number') {
-            const available = Math.max(0, p1.maxBombs - p1.currentBombs);
-            this.setBombs(available);
-          }
-          if (typeof p1.lives === 'number') {
-            this.setLives(p1.lives);
-          } else if (typeof p1.isAlive === 'boolean' && !p1.isAlive) {
-            this.setLives(0);
-          }
-        }
-      } else if (typeof s.players === 'object') {
-        // Record<string, PlayerState>
-        const playersMap = s.players as Record<
-          string,
-          {
-            id?: string;
-            currentBombs?: number;
-            bombStock?: number;
-            maxBombs?: number;
-            score?: number;
-            lives?: number;
-            isAlive?: boolean;
-          }
-        >;
-        // Priorité au joueur local si identifié, sinon premier joueur
-        const targetPlayer =
-          (this.localPlayerId && playersMap[this.localPlayerId]) ||
-          Object.values(playersMap)[0];
-
-        if (targetPlayer) {
-          if (typeof targetPlayer.score === 'number') this.setScore(targetPlayer.score);
-          if (typeof targetPlayer.maxBombs === 'number') this.setMaxBombs(targetPlayer.maxBombs);
-          if (typeof targetPlayer.bombStock === 'number') {
-            this.setBombs(targetPlayer.bombStock);
-          } else if (
-            typeof targetPlayer.currentBombs === 'number' &&
-            typeof targetPlayer.maxBombs === 'number'
-          ) {
-            const available = Math.max(0, targetPlayer.maxBombs - targetPlayer.currentBombs);
-            this.setBombs(available);
-          }
-          if (typeof targetPlayer.lives === 'number') {
-            this.setLives(targetPlayer.lives);
-          } else if (typeof targetPlayer.isAlive === 'boolean' && !targetPlayer.isAlive) {
-            this.setLives(0);
-          }
-        }
-      }
-    }
+    this.setScore(player.score);
+    this.setMaxBombs(player.maxBombs);
+    this.setBombs(player.bombStock);
+    // Le serveur ne plafonne pas les vies (bonus EXTRA_LIFE) : le maximum affiché suit
+    this.setMaxLives(Math.max(this.maxLives, player.lives));
+    this.setLives(player.isAlive ? player.lives : 0);
   }
 
   public setTimer(seconds: number): void {
