@@ -12,6 +12,19 @@ const CONNECT_TIMEOUT_MS = 1500;
 const MOVE_SEND_INTERVAL_MS = 1000 / DEFAULT_GAME_CONFIG.tickRate;
 
 /**
+ * Messages propres à un salon. Reçus hors salon, ils étaient déjà en route au moment du LEAVE
+ * (un GAME_START diffusé juste avant le départ, par exemple) : ils sont périmés et ignorés.
+ */
+const ROOM_MESSAGE_TYPES: ReadonlySet<ServerMessage['type']> = new Set([
+  'LOBBY_STATE',
+  'GAME_START',
+  'GAME_STATE',
+  'BOMB_EXPLODED',
+  'PLAYER_ELIMINATED',
+  'GAME_OVER',
+]);
+
+/**
  * Gère la connexion WebSocket avec le serveur de jeu.
  * Traduit les événements internes (eventBus) en messages réseau,
  * et les messages réseau en événements internes.
@@ -40,6 +53,9 @@ export class SocketManager {
 
   /** Indique si la partie est en cours (pour filtrer les actions) */
   private isGameActive = false;
+
+  /** Indique que le joueur occupe une place dans un salon : vrai du JOIN au LEAVE (ou à la déconnexion). */
+  private inRoom = false;
 
   constructor(
     url: string | string[],
@@ -122,6 +138,7 @@ export class SocketManager {
       }
       console.info('🔌 Connexion WebSocket fermée.');
       this.connected = false;
+      this.inRoom = false;
       this.isGameActive = false;
       this.bus.emit('SERVER_STATUS', { connected: false });
       this.stopMoveLoop();
@@ -141,6 +158,8 @@ export class SocketManager {
    * Traite les messages reçus du serveur et les redistribue via l'eventBus.
    */
   private handleServerMessage(message: ServerMessage): void {
+    if (!this.inRoom && ROOM_MESSAGE_TYPES.has(message.type)) return;
+
     switch (message.type) {
       case 'WELCOME':
         this.playerId = message.payload.playerId;
@@ -192,6 +211,7 @@ export class SocketManager {
    */
   private setupEventListeners(): void {
     this.bus.on('JOIN_LOBBY', ({ name, roomId }) => {
+      this.inRoom = true;
       this.sendToServer({ type: 'JOIN', payload: roomId ? { name, roomId } : { name } });
     });
 
@@ -201,6 +221,7 @@ export class SocketManager {
 
     // Quitter le salon (lobby ou partie en cours) : le serveur libère la place immédiatement
     this.bus.on('LEAVE_ROOM', () => {
+      this.inRoom = false;
       this.isGameActive = false;
       this.stopMoveLoop();
       this.sendToServer({ type: 'LEAVE' });

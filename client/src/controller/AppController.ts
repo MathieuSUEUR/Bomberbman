@@ -26,6 +26,10 @@ const INVALID_ROOM_CODE_MESSAGE =
 const SERVER_OFFLINE_MESSAGE =
   'Serveur hors ligne : lance le serveur, ou essaie le mode Entraînement.';
 const CONNECTION_LOST_MESSAGE = 'Connexion au serveur perdue.';
+const JOIN_TIMEOUT_MESSAGE = "Le serveur n'a pas répondu, réessaie.";
+
+/** Délai au-delà duquel un JOIN resté sans réponse est abandonné. */
+export const JOIN_TIMEOUT_MS = 5000;
 
 /**
  * Contrôleur de l'interface (le « C » du MVC côté client).
@@ -40,6 +44,7 @@ export class AppController {
   private isConnected = false;
   private isReady = false;
   private lastLobbyState: LobbyStatePayload | null = null;
+  private joinTimeout: ReturnType<typeof setTimeout> | null = null;
 
   private readonly screens: ScreenManager;
   private readonly menu: MenuView;
@@ -113,6 +118,22 @@ export class AppController {
     this.menu.setJoining(true);
     const name = this.menu.getPlayerName();
     this.bus.emit('JOIN_LOBBY', roomId ? { name, roomId } : { name });
+    this.joinTimeout = setTimeout(() => this.abortJoin(JOIN_TIMEOUT_MESSAGE), JOIN_TIMEOUT_MS);
+  }
+
+  /**
+   * Abandonne un JOIN en attente : retour au menu avec un message.
+   *
+   * Un ERROR reçu pendant l'attente ne dit pas toujours que ce JOIN a échoué (le protocole ne
+   * relie pas une erreur à sa requête). Le retour au menu envoie donc un LEAVE : traité après
+   * le JOIN (les messages d'une connexion arrivent dans l'ordre), il retire le joueur du salon
+   * même si le serveur l'y avait ajouté. Client et serveur restent ainsi d'accord.
+   */
+  private abortJoin(message: string): void {
+    if (this.step !== 'joining') return;
+
+    this.returnToMenu();
+    this.menu.showError(message);
   }
 
   private startTraining(): void {
@@ -168,6 +189,7 @@ export class AppController {
     this.lobby.render(lobby, this.localPlayerId);
 
     if (this.step === 'joining') {
+      this.clearJoinTimeout();
       this.step = 'lobby';
       this.menu.setJoining(false);
       this.screens.show('lobby');
@@ -176,10 +198,8 @@ export class AppController {
 
   private handleServerError(message: string): void {
     if (this.step === 'joining') {
-      // JOIN refusé (salon plein, partie en cours, limite atteinte...) : on reste sur le menu
-      this.step = 'menu';
-      this.menu.setJoining(false);
-      this.menu.showError(message);
+      // JOIN refusé (salon plein, partie en cours, limite atteinte, quota...) : retour au menu
+      this.abortJoin(message);
     } else if (this.step === 'lobby') {
       this.lobby.showNotice(message);
     }
@@ -202,7 +222,15 @@ export class AppController {
     this.screens.show('game');
   }
 
+  private clearJoinTimeout(): void {
+    if (this.joinTimeout) {
+      clearTimeout(this.joinTimeout);
+      this.joinTimeout = null;
+    }
+  }
+
   private resetToMenu(): void {
+    this.clearJoinTimeout();
     this.step = 'menu';
     this.isReady = false;
     this.lastLobbyState = null;

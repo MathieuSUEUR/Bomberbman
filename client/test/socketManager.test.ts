@@ -24,8 +24,15 @@ describe('Client SocketManager - couche réseau du client', () => {
     vi.unstubAllGlobals();
   });
 
-  /** Démarre une partie côté serveur pour que le client accepte d'envoyer des actions. */
+  /** Rejoint un salon (le JOIN envoyé est retiré de l'historique pour alléger les assertions). */
+  function enterRoom(): void {
+    bus.emit('JOIN_LOBBY', { name: 'Alice' });
+    socket.sent.length = 0;
+  }
+
+  /** Rejoint un salon puis démarre une partie côté serveur : le client accepte alors d'envoyer des actions. */
   function startGame(): void {
+    enterRoom();
     socket.receive({ type: 'GAME_START', payload: { initialState: createGameState() } });
   }
 
@@ -134,8 +141,9 @@ describe('Client SocketManager - couche réseau du client', () => {
     bus.on('GAME_OVER', () => received.push('GAME_OVER'));
     bus.on('SERVER_ERROR', () => received.push('SERVER_ERROR'));
 
+    enterRoom();
     socket.receive({ type: 'LOBBY_STATE', payload: { players: [], canStart: false } });
-    startGame();
+    socket.receive({ type: 'GAME_START', payload: { initialState: createGameState() } });
     socket.receive({ type: 'GAME_STATE', payload: createGameState({ tick: 1 }) });
     socket.receive({
       type: 'BOMB_EXPLODED',
@@ -157,10 +165,55 @@ describe('Client SocketManager - couche réseau du client', () => {
     ]);
   });
 
+  it('ignore les messages de salon reçus hors salon (avant JOIN)', () => {
+    const received = vi.fn();
+    bus.on('LOBBY_STATE', received);
+    bus.on('GAME_START', received);
+    bus.on('GAME_STATE_UPDATE', received);
+
+    socket.receive({ type: 'LOBBY_STATE', payload: { players: [], canStart: false } });
+    socket.receive({ type: 'GAME_START', payload: { initialState: createGameState() } });
+    socket.receive({ type: 'GAME_STATE', payload: createGameState() });
+
+    expect(received).not.toHaveBeenCalled();
+  });
+
+  it('ignore un GAME_START déjà en route au moment du LEAVE : aucune action ne part ensuite', () => {
+    vi.useFakeTimers();
+    const gameStarts = vi.fn();
+    bus.on('GAME_START', gameStarts);
+    enterRoom();
+
+    // Le joueur quitte le salon pendant que le dernier joueur se déclare prêt
+    bus.emit('LEAVE_ROOM');
+    socket.receive({ type: 'GAME_START', payload: { initialState: createGameState() } });
+
+    // Plus tard, en entraînement : les touches ne doivent plus rien envoyer au serveur
+    bus.emit('USER_ACTION', { type: 'MOVE_START', direction: 'LEFT' });
+    bus.emit('USER_ACTION', { type: 'PLACE_BOMB' });
+    vi.advanceTimersByTime(500);
+
+    expect(gameStarts).not.toHaveBeenCalled();
+    expect(socket.sentMessages()).toEqual([{ type: 'LEAVE' }]);
+  });
+
+  it('oublie le salon à la déconnexion', () => {
+    const lobbies = vi.fn();
+    bus.on('LOBBY_STATE', lobbies);
+    enterRoom();
+
+    socket.onclose?.();
+    socket.receive({ type: 'LOBBY_STATE', payload: { players: [], canStart: false } });
+
+    expect(lobbies).not.toHaveBeenCalled();
+  });
+
   it('ignore sans planter un message mal formé ou non conforme au protocole', () => {
     const states = vi.fn();
     bus.on('GAME_STATE_UPDATE', states);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Dans un salon : seul le validateur peut écarter le message
+    enterRoom();
 
     expect(() => socket.onmessage?.({ data: 'not-valid-json{{{' })).not.toThrow();
     socket.receive({ type: 'GAME_STATE', payload: { grid: 'pas une grille' } });

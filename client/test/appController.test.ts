@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { LobbyStatePayload } from '@bomberman/shared';
-import { AppController } from '../src/controller/AppController';
+import { AppController, JOIN_TIMEOUT_MS } from '../src/controller/AppController';
 import { EventBus } from '../src/core/EventBus';
 import type { ClientEvents } from '../src/core/events';
 import { byId, click, loadIndexHtml } from './helpers/dom';
@@ -136,6 +136,42 @@ describe('AppController - parcours du joueur', () => {
       expect(controller.getStep()).toBe('menu');
       expect(byId('menu-error').textContent).toBe('La salle est complète.');
       expect(byId('btn-join-game').hasAttribute('disabled')).toBe(false);
+      // L'erreur peut concerner un message précédent : le LEAVE garantit que le serveur
+      // ne garde pas le joueur dans un salon que le client croit avoir quitté
+      expect(intents.at(-1)).toEqual({ event: 'LEAVE_ROOM' });
+    });
+
+    it('abandonne un JOIN resté sans réponse, prévient le serveur et rend la main', () => {
+      connectAs();
+      click('btn-join-game');
+
+      vi.advanceTimersByTime(JOIN_TIMEOUT_MS - 1);
+      expect(controller.getStep()).toBe('joining');
+
+      vi.advanceTimersByTime(1);
+      expect(controller.getStep()).toBe('menu');
+      expect(byId('menu-error').textContent).toContain("n'a pas répondu");
+      expect(byId('btn-join-game').hasAttribute('disabled')).toBe(false);
+      expect(intents.at(-1)).toEqual({ event: 'LEAVE_ROOM' });
+    });
+
+    it('n abandonne pas un JOIN auquel le serveur a répondu à temps', () => {
+      enterLobby();
+
+      vi.advanceTimersByTime(JOIN_TIMEOUT_MS * 2);
+
+      expect(controller.getStep()).toBe('lobby');
+      expect(intents.some((intent) => intent.event === 'LEAVE_ROOM')).toBe(false);
+    });
+
+    it('garde le message de connexion perdue même après le délai du JOIN', () => {
+      connectAs();
+      click('btn-join-game');
+
+      bus.emit('SERVER_STATUS', { connected: false });
+      vi.advanceTimersByTime(JOIN_TIMEOUT_MS);
+
+      expect(byId('menu-error').textContent).toBe('Connexion au serveur perdue.');
     });
   });
 
