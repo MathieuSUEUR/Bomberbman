@@ -103,9 +103,16 @@ export interface RoomCreatedPayload {
  * - INVALID_JSON : le message n'est pas du JSON valide ;
  * - INVALID_MESSAGE : type inconnu ou payload non conforme au protocole ;
  * - JOIN_REFUSED : salle complète ou partie en cours ;
- * - ROOM_LIMIT_REACHED : nombre maximal de salons atteint sur le serveur.
+ * - ROOM_LIMIT_REACHED : nombre maximal de salons atteint sur le serveur ;
+ * - RATE_LIMITED : trop de messages de salon (JOIN, LEAVE, READY, LIST_ROOMS, CREATE_ROOM)
+ *   envoyés en peu de temps, le message est ignoré.
  */
-export type ErrorCode = 'INVALID_JSON' | 'INVALID_MESSAGE' | 'JOIN_REFUSED' | 'ROOM_LIMIT_REACHED';
+export type ErrorCode =
+  | 'INVALID_JSON'
+  | 'INVALID_MESSAGE'
+  | 'JOIN_REFUSED'
+  | 'ROOM_LIMIT_REACHED'
+  | 'RATE_LIMITED';
 
 /** Payload d'un message ERROR. */
 export interface ErrorPayload {

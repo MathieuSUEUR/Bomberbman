@@ -5,9 +5,33 @@ import { GameEngine } from '../engine/GameEngine.js';
 import { RoomManager } from './RoomManager.js';
 import { ServerMetrics } from '../metrics/ServerMetrics.js';
 import { parseClientMessage } from './ClientMessageParser.js';
+import { TokenBucket } from './TokenBucket.js';
 
 /** Intervalle par défaut du heartbeat : une connexion muette est fermée au bout de 2 intervalles. */
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
+
+/**
+ * Messages soumis au quota par connexion : chacun peut créer ou détruire un salon
+ * (et donc un moteur de jeu) ou diffuser l'état du lobby à tous ses joueurs.
+ * Les ACTION sont déjà bornées par la file du moteur, et PING ne coûte qu'une réponse.
+ */
+const RATE_LIMITED_MESSAGE_TYPES: ReadonlySet<ClientMessage['type']> = new Set([
+    'JOIN',
+    'LEAVE',
+    'READY',
+    'LIST_ROOMS',
+    'CREATE_ROOM'
+]);
+
+/** Quota par défaut : 10 messages de salon d'affilée, puis 2 par seconde (largement assez pour un humain). */
+const DEFAULT_ROOM_MESSAGE_RATE: RateLimit = { burst: 10, perSecond: 2 };
+
+export interface RateLimit {
+    /** Nombre de messages autorisés d'affilée. */
+    burst: number;
+    /** Nombre de messages regagnés par seconde. */
+    perSecond: number;
+}
 
 export interface SocketManagerOptions {
     /**
@@ -15,6 +39,8 @@ export interface SocketManagerOptions {
      * Une connexion qui n'a pas répondu au ping précédent est considérée comme morte et fermée.
      */
     heartbeatIntervalMs?: number;
+    /** Quota des messages de salon par connexion (voir RATE_LIMITED_MESSAGE_TYPES). */
+    roomMessageRate?: RateLimit;
 }
 
 /**
@@ -51,13 +77,17 @@ export class SocketManager {
     /** Minuterie du heartbeat, arrêtée par close(). */
     private readonly heartbeatTimer: NodeJS.Timeout;
 
+    /** Quota de messages de salon de chaque connexion, libéré à la déconnexion. */
+    private readonly roomMessageBuckets: Map<string, TokenBucket> = new Map();
+    private readonly roomMessageRate: RateLimit;
+
     /**
      * Initialise le serveur WebSocket et le lie au gestionnaire de salles.
      *
      * @param port - Le port sur lequel le serveur écoute (0 pour port aléatoire dans les tests).
      * @param engine - Moteur de jeu optionnel pour le salon 'default' (maintient la rétrocompatibilité).
      * @param metrics - Collecteur de métriques optionnel (un nouveau collecteur est créé par défaut).
-     * @param options - Réglages réseau (heartbeat).
+     * @param options - Réglages réseau (heartbeat, quota de messages de salon).
      */
     constructor(
         port: number,
@@ -66,6 +96,7 @@ export class SocketManager {
         options: SocketManagerOptions = {}
     ) {
         this.metrics = metrics ?? new ServerMetrics();
+        this.roomMessageRate = options.roomMessageRate ?? DEFAULT_ROOM_MESSAGE_RATE;
         this.roomManager = new RoomManager(this.metrics);
         // Création du salon par défaut permanent pour préserver la rétrocompatibilité totale
         this.roomManager.getOrCreateRoom('default', 'Salon Principal', engine, true);
@@ -96,6 +127,10 @@ export class SocketManager {
     private handleConnection(ws: WebSocket): void {
         const clientId = randomUUID();
         this.clients.set(clientId, ws);
+        this.roomMessageBuckets.set(
+            clientId,
+            new TokenBucket(this.roomMessageRate.burst, this.roomMessageRate.perSecond)
+        );
         this.aliveConnections.add(ws);
         this.metrics.clientConnected();
 
@@ -124,6 +159,7 @@ export class SocketManager {
         // Gestion de la déconnexion du client
         ws.on('close', () => {
             this.clients.delete(clientId);
+            this.roomMessageBuckets.delete(clientId);
             this.metrics.clientDisconnected();
             this.roomManager.leaveRoom(clientId);
         });
@@ -149,7 +185,27 @@ export class SocketManager {
             return;
         }
 
+        if (this.isRateLimited(clientId, result.message)) {
+            this.metrics.increment('errors');
+            this.sendMessage(ws, {
+                type: 'ERROR',
+                payload: {
+                    message: 'Trop de messages de salon en peu de temps, message ignoré.',
+                    code: 'RATE_LIMITED'
+                }
+            });
+            return;
+        }
+
         this.handleClientMessage(clientId, ws, result.message);
+    }
+
+    /** Indique si le message dépasse le quota de messages de salon de cette connexion. */
+    private isRateLimited(clientId: string, message: ClientMessage): boolean {
+        if (!RATE_LIMITED_MESSAGE_TYPES.has(message.type)) return false;
+
+        const bucket = this.roomMessageBuckets.get(clientId);
+        return bucket !== undefined && !bucket.tryConsume();
     }
 
     /**
@@ -297,6 +353,7 @@ export class SocketManager {
                 ws.terminate();
             }
             this.clients.clear();
+            this.roomMessageBuckets.clear();
             this.roomManager.destroyAll();
             this.wss.close(() => {
                 resolve();

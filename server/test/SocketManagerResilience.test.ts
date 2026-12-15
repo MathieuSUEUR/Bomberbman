@@ -92,4 +92,38 @@ describe('SocketManager - résilience réseau', () => {
       await heartbeatServer.close();
     }
   });
+
+  it('limite le débit des messages de salon par connexion sans bloquer le jeu ni les autres clients', async () => {
+    const limitedServer = new SocketManager(0, undefined, undefined, {
+      roomMessageRate: { burst: 2, perSecond: 0 },
+    });
+    await limitedServer.waitUntilReady();
+
+    try {
+      const spammer = await TestClient.connect(limitedServer.getPort());
+      const other = await TestClient.connect(limitedServer.getPort());
+
+      spammer.client.send({ type: 'LIST_ROOMS' });
+      spammer.client.send({ type: 'LIST_ROOMS' });
+      spammer.client.send({ type: 'CREATE_ROOM' });
+
+      await spammer.client.waitFor('ROOM_LIST');
+      await spammer.client.waitFor('ROOM_LIST');
+      const refused = await spammer.client.waitFor('ERROR');
+      expect(refused.payload.code).toBe('RATE_LIMITED');
+      expect(limitedServer.getRoomManager().listRooms()).toHaveLength(1);
+
+      // PING n'est pas concerné par le quota, et le quota est propre à chaque connexion
+      spammer.client.send({ type: 'PING', payload: { timestamp: 4 } });
+      await expect(spammer.client.waitFor('PONG')).resolves.toMatchObject({ type: 'PONG' });
+
+      other.client.send({ type: 'LIST_ROOMS' });
+      await expect(other.client.waitFor('ROOM_LIST')).resolves.toMatchObject({ type: 'ROOM_LIST' });
+
+      spammer.client.close();
+      other.client.close();
+    } finally {
+      await limitedServer.close();
+    }
+  });
 });
