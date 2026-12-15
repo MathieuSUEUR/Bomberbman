@@ -158,4 +158,22 @@ describe('sanitizeDisplayText', () => {
   it('conserve les accents et les emojis', () => {
     expect(sanitizeDisplayText('Zoé 💣', 10)).toBe('Zoé 💣');
   });
+
+  it('retire les caractères de contrôle C1 (U+0080 à U+009F)', () => {
+    const withC1 = `Al${String.fromCodePoint(0x85)}ice${String.fromCodePoint(0x9b)}`;
+    expect(sanitizeDisplayText(withC1, 10)).toBe('Alice');
+  });
+
+  it('rejette un pseudo composé uniquement de caractères invisibles de largeur nulle', () => {
+    const zeroWidth = [0x200b, 0x200c, 0x2060, 0xfeff].map((code) => String.fromCodePoint(code)).join('');
+    expect(sanitizeDisplayText(zeroWidth, 10)).toBeNull();
+  });
+
+  it('retire les inversions bidirectionnelles qui permettraient d usurper un autre pseudo', () => {
+    const rightToLeftOverride = String.fromCodePoint(0x202e);
+    const popDirectionalFormatting = String.fromCodePoint(0x202c);
+    const spoofed = `${rightToLeftOverride}ecilA${popDirectionalFormatting}`;
+
+    expect(sanitizeDisplayText(spoofed, 10)).toBe('ecilA');
+  });
 });

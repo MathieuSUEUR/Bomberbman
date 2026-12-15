@@ -64,7 +64,7 @@ export function parseClientMessage(raw: string): ParseResult {
 
 /**
  * Nettoie un texte affiché aux autres joueurs (pseudo, nom de salon) :
- * retire les caractères de contrôle, réduit les espaces multiples et coupe les bords.
+ * retire les caractères de contrôle et de format invisibles, réduit les espaces multiples et coupe les bords.
  *
  * @param value - La valeur reçue.
  * @param maxLength - Longueur maximale autorisée après nettoyage.
@@ -74,7 +74,7 @@ export function sanitizeDisplayText(value: unknown, maxLength: number): string |
   if (typeof value !== 'string') return null;
 
   // Les blancs (tabulation, retour à la ligne...) deviennent une espace avant de retirer
-  // les autres caractères de contrôle, pour que « Al\tice » donne « Al ice » et non « Alice ».
+  // les caractères invisibles, pour que « Al\tice » donne « Al ice » et non « Alice ».
   const normalized = Array.from(value.replace(/\s+/g, ' '))
     .filter((character) => isPrintable(character))
     .join('')
@@ -164,10 +164,15 @@ function isActionType(value: unknown): value is ActionType {
   return ACTION_TYPES.some((actionType) => actionType === value);
 }
 
-/** Un caractère est imprimable s'il n'est ni un code de contrôle ASCII (0-31) ni DEL (127). */
+/**
+ * Caractères non affichables : contrôles (catégorie Unicode Cc : C0, DEL, C1) et formats invisibles
+ * (catégorie Cf : espaces de largeur nulle, marques et inversions bidirectionnelles).
+ * Ces derniers permettraient un pseudo invisible ou l'usurpation visuelle du nom d'un autre joueur.
+ */
+const NON_PRINTABLE_CHARACTER = /^[\p{Cc}\p{Cf}]$/u;
+
 function isPrintable(character: string): boolean {
-  const code = character.codePointAt(0) ?? 0;
-  return code >= 32 && code !== 127;
+  return !NON_PRINTABLE_CHARACTER.test(character);
 }
 
 function accept(message: ClientMessage): ParseResult {
