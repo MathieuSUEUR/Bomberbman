@@ -13,6 +13,15 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'lcov', 'html'],
       include: ['src/**/*.ts'],
+      // main.ts ne fait qu'assembler les composants, chacun testé séparément
+      exclude: ['src/main.ts'],
+      // Le build CI échoue si la couverture repasse sous ces seuils (mêmes valeurs que le serveur)
+      thresholds: {
+        statements: 90,
+        branches: 80,
+        functions: 90,
+        lines: 90,
+      },
     },
   },
 });
