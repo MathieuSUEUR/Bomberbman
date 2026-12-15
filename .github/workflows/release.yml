@@ -1,55 +1,71 @@
 name: Release
 
+# Packaging automatisé (exigence « Usine logicielle » du sujet) :
+# - exécutables du client Electron (.exe Windows, AppImage Linux) ;
+# - image Docker du serveur publiée sur GitHub Container Registry (ghcr.io).
+#
+# Déclencheurs :
+# - push sur develop/main : artefacts de vérification (binaires en artefacts d'action, image taguée develop/main) ;
+# - tag v* (ex. v1.0.0) : release GitHub avec les binaires + image taguée 1.0.0, 1.0 et latest ;
+# - lancement manuel (workflow_dispatch).
+# Les filtres de chemins ne s'appliquent pas aux tags : un tag déclenche toujours la release.
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [develop, main]
+    tags: ['v*']
+    paths:
+      - 'client/**'
+      - 'server/**'
+      - 'shared/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.nvmrc'
+      - '.dockerignore'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-and-publish:
-    name: Build & Publish for ${{ matrix.os }}
+  client-binaries:
+    name: Binaires client (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write # création de la release GitHub sur un tag
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: .nvmrc
           cache: 'npm'
 
-      - name: Install dependencies
-        run: npm ci
+      # --ignore-scripts : pas de script d'installation tiers ; electron-builder télécharge lui-même Electron.
+      - name: Installer les dépendances
+        run: npm ci --ignore-scripts
 
-      - name: Build shared library
-        run: npm run build
-        working-directory: shared
-
-      - name: Build and Package Electron App
+      # dist = build (shared + tsc + vite) puis electron-builder --publish never :
+      # la publication est faite par l'étape dédiée ci-dessous, une seule fois.
+      - name: Build et packaging de l'application Electron
         run: npm run dist
         working-directory: client
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Upload Artifacts to Action
+      - name: Publier les binaires en artefacts
         uses: actions/upload-artifact@v4
         with:
-          name: Bomberman-Arena-${{ matrix.os }}
+          name: bomberman-arena-${{ matrix.os }}
           path: |
             client/release/**/*.exe
             client/release/**/*.AppImage
-          if-no-files-found: ignore
+          if-no-files-found: error
+          retention-days: 14
 
-      - name: Publish to GitHub Releases
+      - name: Joindre les binaires à la release GitHub
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
@@ -58,3 +74,46 @@ jobs:
             client/release/**/*.AppImage
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  server-image:
+    name: Image Docker du serveur (ghcr.io)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # publication sur ghcr.io avec le GITHUB_TOKEN
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Préparer Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Connexion à GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Tags produits : develop / main sur un push de branche, 1.0.0 + 1.0 + latest sur le tag v1.0.0,
+      # et sha-xxxxxxx pour tracer chaque image jusqu'à son commit.
+      - name: Calculer les tags de l'image
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/bomberman-arena-server
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+
+      - name: Build et push de l'image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: server/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
