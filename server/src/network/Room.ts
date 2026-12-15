@@ -18,6 +18,8 @@ export class Room {
     public readonly engine: GameEngine;
     public readonly isPermanent: boolean;
     public readonly maxPlayers: number;
+    /** Date de création (ms) : un salon vide récent n'est pas libéré tout de suite, son créateur doit pouvoir le rejoindre. */
+    public readonly createdAt: number = Date.now();
 
     private clients: Map<string, WebSocket> = new Map();
     private lobbyPlayers: LobbyPlayer[] = [];
@@ -114,8 +116,8 @@ export class Room {
         this.lobbyPlayers = this.lobbyPlayers.filter(p => p.id !== clientId);
         this.broadcastLobbyState();
 
-        if (this.engine.obtenirEtatActuel().status === 'IN_PROGRESS') {
-            this.engine.deconnecterJoueur(clientId);
+        if (this.engine.getStatus() === 'IN_PROGRESS') {
+            this.engine.disconnectPlayer(clientId);
         }
     }
 
@@ -133,9 +135,16 @@ export class Room {
 
     /**
      * Transmet une action de joueur au moteur de cette salle.
+     * Hors partie (lobby ou partie terminée), l'action est rejetée : sinon elle resterait en file
+     * et s'exécuterait au premier tick, avant que les autres joueurs aient pu agir.
      */
     public handleAction(clientId: string, actionType: ActionType): void {
-        const accepted = this.engine.ajouterAction({
+        if (this.engine.getStatus() !== 'IN_PROGRESS') {
+            this.metrics?.increment('actionsRejected');
+            return;
+        }
+
+        const accepted = this.engine.enqueueAction({
             playerId: clientId,
             actionType
         });
@@ -163,7 +172,7 @@ export class Room {
      */
     public checkGameStart(): void {
         const canStart = this.lobbyPlayers.length >= 2 && this.lobbyPlayers.every(p => p.isReady);
-        const engineStatus = this.engine.obtenirEtatActuel().status;
+        const engineStatus = this.engine.getStatus();
 
         if (canStart && (engineStatus === 'WAITING' || engineStatus === 'FINISHED')) {
             if (engineStatus === 'FINISHED') {
@@ -172,7 +181,7 @@ export class Room {
 
             this.engine.initPlayers(this.lobbyPlayers);
             this.metrics?.increment('gamesStarted');
-            const initialState = this.engine.obtenirEtatActuel();
+            const initialState = this.engine.getState();
 
             this.broadcast({
                 type: 'GAME_START',
@@ -196,11 +205,14 @@ export class Room {
     }
 
     /**
-     * Vérifie si de nouveaux joueurs peuvent encore rejoindre cette salle.
+     * Vérifie si de nouveaux joueurs peuvent encore rejoindre cette salle :
+     * il reste une place et aucune partie n'est en cours. Une salle dont la partie est
+     * terminée (FINISHED) est de nouveau ouverte : la prochaine partie la réinitialise.
      */
     public canJoin(): boolean {
-        const status = this.engine.obtenirEtatActuel().status;
-        return this.lobbyPlayers.length < this.maxPlayers && status === 'WAITING';
+        const status = this.engine.getStatus();
+        const isBetweenGames = status === 'WAITING' || status === 'FINISHED';
+        return this.lobbyPlayers.length < this.maxPlayers && isBetweenGames;
     }
 
     /**
@@ -220,7 +232,7 @@ export class Room {
             playerCount: this.lobbyPlayers.length,
             maxPlayers: this.maxPlayers,
             canJoin: this.canJoin(),
-            status: this.engine.obtenirEtatActuel().status
+            status: this.engine.getStatus()
         };
     }
 

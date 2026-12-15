@@ -16,7 +16,7 @@ describe('GameEngine - Tests unitaires primitifs', () => {
   });
 
   it('devrait initialiser le moteur avec un statut WAITING et un tick à 0', () => {
-    const etat = engine.obtenirEtatActuel();
+    const etat = engine.getState();
     expect(etat.tick).toBe(0);
     expect(etat.status).toBe('WAITING');
     expect(etat.players).toEqual({});
@@ -31,7 +31,7 @@ describe('GameEngine - Tests unitaires primitifs', () => {
 
   it('devrait accepter l ajout d actions dans la file', () => {
     expect(() => {
-      engine.ajouterAction({
+      engine.enqueueAction({
         playerId: 'p1',
         actionType: 'MOVE_UP',
       });
@@ -67,7 +67,7 @@ describe('GameEngine - Tests unitaires primitifs', () => {
     engine.initPlayers(lobbyPlayers);
 
     expect(
-      Object.values(engine.obtenirEtatActuel().players).map((player) => player.position),
+      Object.values(engine.getState().players).map((player) => player.position),
     ).toEqual([
       { x: 1, y: 1 },
       { x: DEFAULT_GAME_CONFIG.gridWidth - 2, y: 1 },
@@ -91,7 +91,7 @@ describe('GameEngine - Mort Subite (Sudden Death)', () => {
       engine.tick();
     }
 
-    const etat = engine.obtenirEtatActuel();
+    const etat = engine.getState();
     // La case (1, 1) ne doit pas être un mur indestructible
     expect(etat.grid[1][1]).not.toBe(CellType.INDESTRUCTIBLE_WALL);
   });
@@ -107,7 +107,7 @@ describe('GameEngine - Mort Subite (Sudden Death)', () => {
       engine.tick();
     }
 
-    const etat = engine.obtenirEtatActuel();
+    const etat = engine.getState();
 
     // Attention, dans map.getGrid(), l'accès est grid[y][x]
     // La spirale part du haut, de gauche à droite : (1,1), (2,1), (3,1)
@@ -130,7 +130,7 @@ describe('GameEngine - Mort Subite (Sudden Death)', () => {
       engine.tick();
     }
 
-    const etat = engine.obtenirEtatActuel();
+    const etat = engine.getState();
     // Le joueur n'a pas bougé de (1,1), il doit être mort
     expect(etat.players['p1'].isAlive).toBe(false);
   });
@@ -255,7 +255,7 @@ describe('GameEngine - Système de Scores', () => {
       { id: 'p2', name: 'Bob', isReady: true },
     ]);
 
-    const state = engine.obtenirEtatActuel();
+    const state = engine.getState();
     expect(state.players['p1'].score).toBe(0);
     expect(state.players['p2'].score).toBe(0);
   });
@@ -297,16 +297,16 @@ describe('GameEngine - Réinitialisation (reset)', () => {
     engine.tick();
 
     // Poser une bombe
-    engine.ajouterAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
+    engine.enqueueAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
     engine.tick();
 
-    expect(engine.obtenirEtatActuel().tick).toBeGreaterThan(0);
-    expect(engine.obtenirEtatActuel().status).toBe('IN_PROGRESS');
+    expect(engine.getState().tick).toBeGreaterThan(0);
+    expect(engine.getState().status).toBe('IN_PROGRESS');
 
     // Réinitialisation
     engine.reset();
 
-    const etat = engine.obtenirEtatActuel();
+    const etat = engine.getState();
     expect(etat.tick).toBe(0);
     expect(etat.status).toBe('WAITING');
     expect(Object.keys(etat.players)).toHaveLength(0);
@@ -339,7 +339,7 @@ describe('GameEngine - Déconnexion d un joueur', () => {
     });
 
     // Bob se déconnecte pendant la partie
-    engine.deconnecterJoueur('p2');
+    engine.disconnectPlayer('p2');
 
     expect(eliminatedPayload).toEqual({ playerId: 'p2' });
     expect(gameOverPayload).toEqual(
@@ -348,8 +348,8 @@ describe('GameEngine - Déconnexion d un joueur', () => {
         winnerName: 'Alice',
       }),
     );
-    expect(engine.obtenirEtatActuel().status).toBe('FINISHED');
-    expect(engine.obtenirEtatActuel().players['p2'].isAlive).toBe(false);
+    expect(engine.getState().status).toBe('FINISHED');
+    expect(engine.getState().players['p2'].isAlive).toBe(false);
   });
 
   it('ne devrait rien faire si l identifiant du joueur déconnecté n existe pas', () => {
@@ -364,8 +364,8 @@ describe('GameEngine - Déconnexion d un joueur', () => {
       emitted = true;
     });
 
-    engine.deconnecterJoueur('inconnu');
+    engine.disconnectPlayer('inconnu');
     expect(emitted).toBe(false);
-    expect(engine.obtenirEtatActuel().status).toBe('IN_PROGRESS');
+    expect(engine.getState().status).toBe('IN_PROGRESS');
   });
 });

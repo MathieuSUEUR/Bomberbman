@@ -25,7 +25,7 @@ describe('GameEngine - boucle de jeu (non-régression)', () => {
 
     vi.advanceTimersByTime(1000);
 
-    expect(engine.obtenirEtatActuel().tick).toBe(20);
+    expect(engine.getState().tick).toBe(20);
   });
 
   it('startGameLoop est idempotent : aucun tick en double', () => {
@@ -35,19 +35,19 @@ describe('GameEngine - boucle de jeu (non-régression)', () => {
 
     vi.advanceTimersByTime(1000);
 
-    expect(engine.obtenirEtatActuel().tick).toBe(20);
+    expect(engine.getState().tick).toBe(20);
   });
 
   it('ne tick plus après stopGameLoop', () => {
     engine.initPlayers(lobbyPlayers);
     vi.advanceTimersByTime(100);
 
-    expect(engine.obtenirEtatActuel().tick).toBe(2);
+    expect(engine.getState().tick).toBe(2);
 
     engine.stopGameLoop();
     vi.advanceTimersByTime(1000);
 
-    expect(engine.obtenirEtatActuel().tick).toBe(2);
+    expect(engine.getState().tick).toBe(2);
   });
 
   it('ne tick pas tant que la partie n est pas IN_PROGRESS', () => {
@@ -55,7 +55,7 @@ describe('GameEngine - boucle de jeu (non-régression)', () => {
 
     vi.advanceTimersByTime(1000);
 
-    expect(engine.obtenirEtatActuel().tick).toBe(0);
-    expect(engine.obtenirEtatActuel().status).toBe('WAITING');
+    expect(engine.getState().tick).toBe(0);
+    expect(engine.getState().status).toBe('WAITING');
   });
 });
