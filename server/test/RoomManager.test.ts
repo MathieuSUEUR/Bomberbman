@@ -277,3 +277,55 @@ describe('RoomManager - Tests unitaires du gestionnaire de salles', () => {
     expect(roomManager.listRooms().length).toBe(0);
   });
 });
+
+describe('RoomManager - Limite de salons et réouverture après une partie', () => {
+  const openSocket = (): WebSocket =>
+    ({ readyState: WebSocket.OPEN, send: vi.fn() }) as unknown as WebSocket;
+
+  it('refuse un nouveau salon quand la limite est atteinte par des salons occupés', () => {
+    const roomManager = new RoomManager(undefined, 2);
+    roomManager.getOrCreateRoom('default', 'Salon Principal', undefined, true);
+    expect(roomManager.joinRoom('c1', openSocket(), 'Alice', 'SALON-1').success).toBe(true);
+
+    const refused = roomManager.joinRoom('c2', openSocket(), 'Bob', 'SALON-2');
+
+    expect(refused).toMatchObject({ success: false, code: 'ROOM_LIMIT_REACHED' });
+    expect(roomManager.listRooms()).toHaveLength(2);
+    roomManager.destroyAll();
+  });
+
+  it('libère les salons vides jamais rejoints pour faire de la place', () => {
+    const roomManager = new RoomManager(undefined, 2);
+    roomManager.getOrCreateRoom('default', 'Salon Principal', undefined, true);
+    roomManager.createRoom({ id: 'ABANDONNE' });
+
+    expect(roomManager.hasCapacityForNewRoom()).toBe(true);
+    expect(roomManager.getRoom('ABANDONNE')).toBeUndefined();
+    expect(roomManager.getDefaultRoom()).toBeDefined();
+    roomManager.destroyAll();
+  });
+
+  it('autorise toujours à rejoindre un salon existant même à la limite', () => {
+    const roomManager = new RoomManager(undefined, 1);
+    roomManager.getOrCreateRoom('default', 'Salon Principal', undefined, true);
+
+    expect(roomManager.joinRoom('c1', openSocket(), 'Alice').success).toBe(true);
+    roomManager.destroyAll();
+  });
+
+  it('rouvre un salon dont la partie est terminée (FINISHED)', () => {
+    const room = new Room('apres-partie');
+    room.addPlayer('p1', openSocket(), 'Alice');
+    room.addPlayer('p2', openSocket(), 'Bob');
+    room.setPlayerReady('p1', true);
+    room.setPlayerReady('p2', true);
+    expect(room.canJoin()).toBe(false);
+
+    room.engine.disconnectPlayer('p2');
+    expect(room.engine.getStatus()).toBe('FINISHED');
+
+    expect(room.canJoin()).toBe(true);
+    expect(room.addPlayer('p3', openSocket(), 'Charlie')).toBe(true);
+    room.destroy();
+  });
+});

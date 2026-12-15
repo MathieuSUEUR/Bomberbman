@@ -1,6 +1,6 @@
 import { WebSocket } from 'ws';
 import { randomUUID } from 'node:crypto';
-import { RoomSummary } from '@bomberman/shared';
+import { ErrorCode, RoomSummary } from '@bomberman/shared';
 import { Room } from './Room.js';
 import { GameEngine } from '../engine/GameEngine.js';
 import { ServerMetrics } from '../metrics/ServerMetrics.js';
@@ -17,7 +17,14 @@ export interface JoinRoomResult {
     success: boolean;
     room?: Room;
     reason?: string;
+    code?: ErrorCode;
 }
+
+/**
+ * Nombre maximal de salons simultanés (salon principal compris).
+ * Borne la mémoire du serveur : sans limite, un client pourrait créer des salons à l'infini.
+ */
+export const DEFAULT_MAX_ROOMS = 20;
 
 /**
  * Gère le cycle de vie de multiples salles de jeu (Rooms),
@@ -27,7 +34,10 @@ export class RoomManager {
     private rooms: Map<string, Room> = new Map();
     private clientRoomMap: Map<string, string> = new Map();
 
-    constructor(private readonly metrics?: ServerMetrics) {}
+    constructor(
+        private readonly metrics?: ServerMetrics,
+        private readonly maxRooms: number = DEFAULT_MAX_ROOMS
+    ) {}
 
     /**
      * Crée une nouvelle salle de jeu avec des options spécifiques.
@@ -58,7 +68,7 @@ export class RoomManager {
         engine?: GameEngine,
         isPermanent: boolean = false
     ): Room {
-        const targetId = roomId && roomId.trim().length > 0 ? roomId.trim() : 'default';
+        const targetId = this.normalizeRoomId(roomId);
         let room = this.rooms.get(targetId);
         if (!room) {
             room = this.createRoom({
@@ -85,11 +95,21 @@ export class RoomManager {
             this.leaveRoom(clientId);
         }
 
-        const room = this.getOrCreateRoom(roomId);
+        const targetId = this.normalizeRoomId(roomId);
+        if (!this.rooms.has(targetId) && !this.hasCapacityForNewRoom()) {
+            return {
+                success: false,
+                code: 'ROOM_LIMIT_REACHED',
+                reason: 'Nombre maximal de salons atteint, réessaie plus tard.'
+            };
+        }
+
+        const room = this.getOrCreateRoom(targetId);
         if (!room.canJoin()) {
             const isFull = room.getLobbyPlayers().length >= room.maxPlayers;
             return {
                 success: false,
+                code: 'JOIN_REFUSED',
                 reason: isFull ? 'La salle est complète.' : 'La partie est déjà en cours dans cette salle.'
             };
         }
@@ -102,8 +122,42 @@ export class RoomManager {
 
         return {
             success: false,
+            code: 'JOIN_REFUSED',
             reason: 'Impossible de rejoindre la salle.'
         };
+    }
+
+    /**
+     * Indique si un nouveau salon peut être créé. Quand la limite est atteinte,
+     * les salons vides non permanents (créés puis jamais rejoints) sont d'abord libérés.
+     */
+    public hasCapacityForNewRoom(): boolean {
+        if (this.rooms.size < this.maxRooms) return true;
+
+        this.pruneEmptyRooms();
+        return this.rooms.size < this.maxRooms;
+    }
+
+    /** Identifiant effectif d'un salon : celui demandé, ou le salon principal par défaut. */
+    private normalizeRoomId(roomId?: string): string {
+        return roomId && roomId.trim().length > 0 ? roomId.trim() : 'default';
+    }
+
+    /** Supprime les salons vides et non permanents. */
+    private pruneEmptyRooms(): void {
+        for (const [roomId, room] of this.rooms) {
+            if (room.isEmpty() && !room.isPermanent) {
+                this.deleteRoom(roomId, room);
+            }
+        }
+    }
+
+    /** Détruit un salon et le retire du gestionnaire. */
+    private deleteRoom(roomId: string, room: Room): void {
+        room.destroy();
+        this.rooms.delete(roomId);
+        this.metrics?.increment('roomsDestroyed');
+        console.info(`RoomManager: Room [${roomId}] deleted because it became empty.`);
     }
 
     /**
@@ -121,10 +175,7 @@ export class RoomManager {
         if (room) {
             room.removePlayer(clientId);
             if (room.isEmpty() && !room.isPermanent) {
-                room.destroy();
-                this.rooms.delete(roomId);
-                this.metrics?.increment('roomsDestroyed');
-                console.info(`RoomManager: Room [${roomId}] deleted because it became empty.`);
+                this.deleteRoom(roomId, room);
             }
             return room;
         }

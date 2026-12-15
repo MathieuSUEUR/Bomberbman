@@ -114,7 +114,7 @@ export class Room {
         this.lobbyPlayers = this.lobbyPlayers.filter(p => p.id !== clientId);
         this.broadcastLobbyState();
 
-        if (this.engine.getState().status === 'IN_PROGRESS') {
+        if (this.engine.getStatus() === 'IN_PROGRESS') {
             this.engine.disconnectPlayer(clientId);
         }
     }
@@ -163,7 +163,7 @@ export class Room {
      */
     public checkGameStart(): void {
         const canStart = this.lobbyPlayers.length >= 2 && this.lobbyPlayers.every(p => p.isReady);
-        const engineStatus = this.engine.getState().status;
+        const engineStatus = this.engine.getStatus();
 
         if (canStart && (engineStatus === 'WAITING' || engineStatus === 'FINISHED')) {
             if (engineStatus === 'FINISHED') {
@@ -196,11 +196,14 @@ export class Room {
     }
 
     /**
-     * Vérifie si de nouveaux joueurs peuvent encore rejoindre cette salle.
+     * Vérifie si de nouveaux joueurs peuvent encore rejoindre cette salle :
+     * il reste une place et aucune partie n'est en cours. Une salle dont la partie est
+     * terminée (FINISHED) est de nouveau ouverte : la prochaine partie la réinitialise.
      */
     public canJoin(): boolean {
-        const status = this.engine.getState().status;
-        return this.lobbyPlayers.length < this.maxPlayers && status === 'WAITING';
+        const status = this.engine.getStatus();
+        const isBetweenGames = status === 'WAITING' || status === 'FINISHED';
+        return this.lobbyPlayers.length < this.maxPlayers && isBetweenGames;
     }
 
     /**
@@ -220,7 +223,7 @@ export class Room {
             playerCount: this.lobbyPlayers.length,
             maxPlayers: this.maxPlayers,
             canJoin: this.canJoin(),
-            status: this.engine.getState().status
+            status: this.engine.getStatus()
         };
     }
 

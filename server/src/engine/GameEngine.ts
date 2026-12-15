@@ -109,6 +109,11 @@ export class GameEngine extends EventEmitter {
         return true;
     }
 
+    /** Statut courant de la partie, sans construire tout l'état de jeu. */
+    public getStatus(): GameStatus {
+        return this.status;
+    }
+
     /** Nombre d'actions en attente de traitement au prochain tick. */
     public getPendingActionCount(): number {
         return this.actionQueue.length;
