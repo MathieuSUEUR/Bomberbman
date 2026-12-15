@@ -9,16 +9,14 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 
-# Garde-fou : le binaire Electron (dépendance du client) n'a rien à faire dans l'image serveur.
-ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
-
 # Manifestes seuls d'abord, pour garder npm ci en cache tant que les dépendances ne changent pas.
 # client/package.json est requis par npm (workspace déclaré), mais ses dépendances ne sont pas installées.
 COPY package.json package-lock.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/
 COPY client/package.json client/
-RUN npm ci --workspace=shared --workspace=server --include-workspace-root
+# --ignore-scripts : aucun script d'installation tiers n'est exécuté pendant le build de l'image.
+RUN npm ci --ignore-scripts --workspace=shared --workspace=server --include-workspace-root
 
 COPY tsconfig.base.json ./
 COPY shared/ shared/
@@ -38,7 +36,7 @@ COPY server/package.json server/
 COPY client/package.json client/
 # Seules les dépendances de production du serveur sont installées : ws et @bomberman/shared
 # (la racine du monorepo ne déclare que des devDependencies).
-RUN npm ci --omit=dev --workspace=server && npm cache clean --force
+RUN npm ci --ignore-scripts --omit=dev --workspace=server && npm cache clean --force
 
 COPY --from=build /app/shared/dist shared/dist
 COPY --from=build /app/server/dist server/dist

@@ -45,8 +45,9 @@ jobs:
           node-version-file: .nvmrc
           cache: 'npm'
 
+      # --ignore-scripts : pas de script d'installation tiers ; electron-builder télécharge lui-même Electron.
       - name: Installer les dépendances
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # dist = build (shared + tsc + vite) puis electron-builder --publish never :
       # la publication est faite par l'étape dédiée ci-dessous, une seule fois.

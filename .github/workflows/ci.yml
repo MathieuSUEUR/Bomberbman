@@ -50,10 +50,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Le binaire Electron (~100 Mo) n'est utile qu'au packaging (workflow release.yml).
-  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-
 jobs:
   # Analyse statique de tout le monorepo en une passe (shared compris) : aucun warning toléré.
   lint:
@@ -65,8 +61,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: 'npm'
+      # --ignore-scripts : aucun script d'installation de paquet tiers ne s'exécute en CI (supply chain).
+      # Rien n'en dépend : le build, les tests et le packaging fonctionnent sans.
       - name: Installer les dépendances
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: ESLint
         run: npm run lint -- --max-warnings 0
 
@@ -85,8 +83,10 @@ jobs:
           cache: 'npm'
       # Monorepo npm workspaces : l'install se fait une seule fois à la racine,
       # elle installe shared + server + client à partir du package-lock.json racine.
+      # --ignore-scripts : aucun script d'installation de paquet tiers ne s'exécute en CI (supply chain).
+      # Rien n'en dépend : le build, les tests et le packaging fonctionnent sans.
       - name: Installer les dépendances
-        run: npm ci
+        run: npm ci --ignore-scripts
       # Le script prebuild compile d'abord shared, puis tsc vérifie les types du workspace.
       - name: Build
         run: npm run build
