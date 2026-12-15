@@ -5,8 +5,15 @@ import { BombState, ExplosionCell } from './bomb.js';
 //type d'état du jeu
 export type GameStatus = 'WAITING' | 'STARTING' | 'IN_PROGRESS' | 'FINISHED';
 
-//type d'action
-export type ActionType = 'MOVE_UP' | 'MOVE_DOWN' | 'MOVE_LEFT' | 'MOVE_RIGHT' | 'PLACE_BOMB';
+/**
+ * Actions de jeu qu'un joueur peut demander au serveur.
+ * Ce tableau est la source unique : le type ActionType en est dérivé et le serveur
+ * s'en sert pour valider les messages ACTION reçus.
+ */
+export const ACTION_TYPES = ['MOVE_UP', 'MOVE_DOWN', 'MOVE_LEFT', 'MOVE_RIGHT', 'PLACE_BOMB'] as const;
+
+/** Action de jeu demandée par un joueur. */
+export type ActionType = (typeof ACTION_TYPES)[number];
 
 //action d'un joueur
 export interface PlayerAction {
@@ -41,9 +48,6 @@ export interface GameConfig {
   suddenDeathDropIntervalTicks: number;
   moveDelayTicks: number;
   minMoveDelayTicks: number;
-  ExplosionScore: number;
-  KillScore: number;
-  PowerUpScore: number;
 }
 
 export const DEFAULT_GAME_CONFIG: GameConfig = {
@@ -60,9 +64,6 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   suddenDeathDropIntervalTicks: 10, // Un bloc toutes les 0.5s
   moveDelayTicks: 4, // 0,2 s a 20 ticks/s
   minMoveDelayTicks: 2,
-  ExplosionScore: 50,
-  KillScore: 500,
-  PowerUpScore: 200,
 };
 
 /**
@@ -152,22 +153,3 @@ export const SCORE_VALUES = {
   PICKUP_POWERUP: 200,
   ELIMINATE_PLAYER: 500,
 } as const;
-
-/**
- * Incrémente le score d'un joueur dans l'état de jeu.
- * @param players La collection des joueurs (Map ou Record)
- * @param playerId L'identifiant du joueur
- * @param points Le nombre de points à ajouter
- */
-export function incrementPlayerScore(
-  players: Record<string, PlayerState> | Map<string, PlayerState>,
-  playerId: string,
-  points: number,
-): void {
-  const player = players instanceof Map ? players.get(playerId) : players[playerId];
-  if (player) {
-    player.score = (player.score || 0) + points;
-  }
-}
-
-

@@ -2,27 +2,16 @@ import floorSrc from '../assets/sprites/floor.png';
 import grassSrc from '../assets/sprites/grass.png';
 import wallSrc from '../assets/sprites/wall.png';
 import playerSrc from '../assets/sprites/sprite-sheet.png';
-import { eventBus } from '../core/EventBus';
-import type { GameState, PlayerState, CellType } from '@bomberman/shared';
+import { CellType, type GameState, type PlayerState } from '@bomberman/shared';
+import { eventBus, type EventBus } from '../core/EventBus';
+import type { ClientEvents } from '../core/events';
 
-// CellType values (enum from shared)
-const CELL_EMPTY = 0;          // CellType.EMPTY
-const CELL_INDESTRUCTIBLE = 1; // CellType.INDESTRUCTIBLE_WALL
-const CELL_DESTRUCTIBLE = 2;   // CellType.DESTRUCTIBLE_WALL
-
-/**
- * Format du GameState mock local (mode solo/entraînement).
- * Les joueurs sont une liste simple avec x, y flottants.
- */
-export interface MockGameState {
-  grid: number[][];
-  players: { id: string; x: number; y: number; direction?: string }[];
-}
+/** Taille de la police du nom affiché au-dessus de chaque joueur. */
+const PLAYER_NAME_FONT_SIZE_PX = 10;
 
 /**
- * Rendu du canvas à partir d'un GameState — supporte les deux formats :
- * - GameState réel du serveur (shared/types/game.ts)
- * - MockGameState local pour le mode entraînement
+ * Rendu Canvas 2D d'un GameState (format du protocole, qu'il vienne du serveur ou du mock).
+ * La vue ne fait que dessiner : elle ne connaît ni le réseau ni les règles du jeu.
  */
 export class GameRenderer {
   private ctx: CanvasRenderingContext2D;
@@ -40,8 +29,12 @@ export class GameRenderer {
   /** Mémorise la dernière position connue de chaque joueur pour déduire la direction */
   private lastPlayerPositions: Map<string, { x: number; y: number }> = new Map();
 
-  constructor(canvas: HTMLCanvasElement) {
-    this.ctx = canvas.getContext('2d')!;
+  constructor(canvas: HTMLCanvasElement, bus: EventBus<ClientEvents> = eventBus) {
+    const context = canvas.getContext('2d');
+    if (!context) {
+      throw new Error('GameRenderer : le contexte Canvas 2D est indisponible.');
+    }
+    this.ctx = context;
     this.ctx.imageSmoothingEnabled = false;
 
     this.floorImg = new Image();
@@ -56,44 +49,18 @@ export class GameRenderer {
     this.playerImg = new Image();
     this.playerImg.src = playerSrc;
 
-    // Mémoriser l'ID local du joueur pour le rendu
-    eventBus.on('WELCOME', (payload: unknown) => {
-      const data = payload as { playerId: string };
-      if (data?.playerId) this.localPlayerId = data.playerId;
+    // Mémoriser l'ID local du joueur pour le mettre en avant
+    bus.on('WELCOME', ({ playerId }) => {
+      this.localPlayerId = playerId;
     });
 
-    eventBus.on('PLAYER_ID_ASSIGNED', (payload: unknown) => {
-      const data = payload as { playerId: string };
-      if (data?.playerId) this.localPlayerId = data.playerId;
-    });
-
-    eventBus.on('GAME_STATE_UPDATE', (state: unknown) => {
-      this.renderAnyState(state);
+    bus.on('GAME_STATE_UPDATE', (state) => {
+      this.render(state);
     });
   }
 
-  /**
-   * Détecte si l'état est un vrai GameState serveur (joueurs en Record)
-   * ou un MockGameState (joueurs en tableau).
-   */
-  private renderAnyState(state: unknown): void {
-    if (!state || typeof state !== 'object') return;
-    const s = state as Record<string, unknown>;
-
-    if (!s.grid) return;
-
-    if (Array.isArray(s.players)) {
-      // Mode mock : format tableau
-      this.renderMockState(state as MockGameState);
-    } else if (typeof s.players === 'object' && s.players !== null) {
-      // Mode serveur : format Record<string, PlayerState>
-      this.renderServerState(state as GameState);
-    }
-  }
-
-  // ───────────────────────────── MODE SERVEUR ─────────────────────────────
-
-  private renderServerState(state: GameState): void {
+  /** Dessine un état de jeu complet : grille, bonus, explosions, bombes puis joueurs. */
+  public render(state: GameState): void {
     // Adapter la taille du canvas à la grille reçue si nécessaire
     const gridH = state.grid.length;
     const gridW = gridH > 0 ? state.grid[0].length : 0;
@@ -107,7 +74,7 @@ export class GameRenderer {
     this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
 
     // 1. Grille
-    this.drawGrid(state.grid as number[][]);
+    this.drawGrid(state.grid);
 
     // 2. Power-ups
     if (state.powerUps) {
@@ -125,8 +92,7 @@ export class GameRenderer {
     }
 
     // 5. Joueurs
-    const players = Object.values(state.players) as PlayerState[];
-    for (const player of players) {
+    for (const player of Object.values(state.players)) {
       if (!player.isAlive) continue;
       this.drawServerPlayer(player);
     }
@@ -168,22 +134,20 @@ export class GameRenderer {
     }
   }
 
-  private drawGrid(grid: number[][]): void {
+  private drawGrid(grid: CellType[][]): void {
     for (let y = 0; y < grid.length; y++) {
       for (let x = 0; x < grid[y].length; x++) {
         const px = x * this.tileSize;
         const py = y * this.tileSize;
-        const cell = grid[y][x] as unknown as CellType;
+        const cell = grid[y][x];
 
-        // Sol partout
+        // Sol partout, puis le mur éventuel par-dessus
         this.ctx.drawImage(this.floorImg, px, py, this.tileSize, this.tileSize);
 
-        if (cell === CELL_INDESTRUCTIBLE) {
+        if (cell === CellType.INDESTRUCTIBLE_WALL) {
           this.ctx.drawImage(this.grassImg, px, py, this.tileSize, this.tileSize);
-        } else if (cell === CELL_DESTRUCTIBLE) {
+        } else if (cell === CellType.DESTRUCTIBLE_WALL) {
           this.ctx.drawImage(this.wallImg, px, py, this.tileSize, this.tileSize);
-        } else if (cell === CELL_EMPTY) {
-          // Juste le sol, déjà dessiné
         }
       }
     }
@@ -316,83 +280,17 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Nom du joueur au-dessus
+    // Nom du joueur au-dessus du sprite, abaissé pour la première rangée : le sprite
+    // dépasse de sa case vers le haut, et le nom sortirait alors du canevas.
+    const nameY = Math.max(PLAYER_NAME_FONT_SIZE_PX + 2, py + offsetY - 2);
     ctx.save();
-    ctx.font = 'bold 10px Outfit, sans-serif';
+    ctx.font = `bold ${PLAYER_NAME_FONT_SIZE_PX}px Outfit, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     ctx.fillStyle = player.id === this.localPlayerId ? '#FFD700' : '#ffffff';
     ctx.shadowColor = '#000';
     ctx.shadowBlur = 4;
-    ctx.fillText(player.name, px + ts / 2, py + offsetY - 2);
+    ctx.fillText(player.name, px + ts / 2, nameY);
     ctx.restore();
-  }
-
-  // ───────────────────────────── MODE MOCK ─────────────────────────────
-
-  private renderMockState(state: MockGameState): void {
-    const gridH = state.grid.length;
-    const gridW = gridH > 0 ? state.grid[0].length : 0;
-    if (this.ctx.canvas.width !== gridW * this.tileSize) {
-      this.ctx.canvas.width = gridW * this.tileSize;
-    }
-    if (this.ctx.canvas.height !== gridH * this.tileSize) {
-      this.ctx.canvas.height = gridH * this.tileSize;
-    }
-
-    this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
-
-    // 1. Grille mock (0 = sol, 1 = mur)
-    for (let y = 0; y < state.grid.length; y++) {
-      for (let x = 0; x < state.grid[y].length; x++) {
-        const px = x * this.tileSize;
-        const py = y * this.tileSize;
-
-        this.ctx.drawImage(this.floorImg, px, py, this.tileSize, this.tileSize);
-        if (state.grid[y][x] === 1) {
-          this.ctx.drawImage(this.grassImg, px, py, this.tileSize, this.tileSize);
-        } else if (state.grid[y][x] === 2) {
-          this.ctx.drawImage(this.wallImg, px, py, this.tileSize, this.tileSize);
-        }
-      }
-    }
-
-    // 2. Joueurs mock
-    if (state.players) {
-      const spriteW = 16;
-      const spriteH = 32;
-      const padding = 1;
-      const currentFrame = Math.floor(Date.now() / 150) % 3;
-
-      for (const player of state.players) {
-        const px = player.x * this.tileSize;
-        const py = player.y * this.tileSize;
-
-        const drawWidth = this.tileSize;
-        const ratio = spriteH / spriteW;
-        const drawHeight = drawWidth * ratio;
-        const offsetY = this.tileSize - drawHeight;
-
-        const direction = player.direction || 'DOWN';
-
-        const animMap: Record<string, { row: number; colOffset: number }> = {
-          UP: { row: 0, colOffset: 0 },
-          LEFT: { row: 0, colOffset: 3 },
-          DOWN: { row: 0, colOffset: 6 },
-          RIGHT: { row: 0, colOffset: 9 },
-        };
-
-        const anim = animMap[direction] || animMap['DOWN'];
-        const currentSpriteIndex = anim.colOffset + currentFrame;
-        const sourceX = currentSpriteIndex * (spriteW + padding);
-        const sourceY = anim.row * (spriteH + padding);
-
-        this.ctx.drawImage(
-          this.playerImg,
-          sourceX, sourceY, spriteW, spriteH,
-          px, py + offsetY, drawWidth, drawHeight
-        );
-      }
-    }
   }
 }

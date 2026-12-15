@@ -60,8 +60,8 @@ describe('BombManager', () => {
     const bombManager = createBombManager();
     const p1 = makePlayer('p1', 3, 3, { maxBombs: 2, bombStock: 2 });
 
-    expect(bombManager.placerBombe(p1, 10)).toBe(true);
-    expect(bombManager.placerBombe(p1, 11)).toBe(false);
+    expect(bombManager.placeBomb(p1, 10)).toBe(true);
+    expect(bombManager.placeBomb(p1, 11)).toBe(false);
 
     expect(bombManager.getBombs()).toHaveLength(1);
     expect(bombManager.getBombs()[0].ownerId).toBe('p1');
@@ -75,7 +75,7 @@ describe('BombManager', () => {
     const p1 = makePlayer('p1', 4, 4, { bombRange: 1 });
 
     map.setCell(5, 4, CellType.DESTRUCTIBLE_WALL);
-    bombManager.placerBombe(p1, 10);
+    bombManager.placeBomb(p1, 10);
     bombManager.tick(10 + DEFAULT_GAME_CONFIG.bombCountdownTicks, map, new Map(), []);
 
     expect(bombManager.getBombs()).toHaveLength(0);
@@ -91,7 +91,7 @@ describe('BombManager', () => {
 
     // La bombe est posee par un autre joueur, absent de la Map des joueurs
     const poseur = makePlayer('p2', 4, 4, { bombRange: 1 });
-    bombManager.placerBombe(poseur, 10);
+    bombManager.placeBomb(poseur, 10);
     bombManager.tick(10 + DEFAULT_GAME_CONFIG.bombCountdownTicks, map, players, []);
 
     expect(players.get('p1')?.isAlive).toBe(false);
@@ -101,7 +101,7 @@ describe('BombManager', () => {
     const bombManager = createBombManager();
     const p1 = makePlayer('p1', 3, 3, { bombStock: 0 });
 
-    expect(bombManager.placerBombe(p1, 10)).toBe(false);
+    expect(bombManager.placeBomb(p1, 10)).toBe(false);
     expect(bombManager.getBombs()).toHaveLength(0);
   });
 
@@ -109,7 +109,7 @@ describe('BombManager', () => {
     const bombManager = createBombManager();
     const p1 = makePlayer('p1', 3, 3, { isAlive: false });
 
-    expect(bombManager.placerBombe(p1, 10)).toBe(false);
+    expect(bombManager.placeBomb(p1, 10)).toBe(false);
     expect(bombManager.getBombs()).toHaveLength(0);
   });
 
@@ -117,7 +117,7 @@ describe('BombManager', () => {
     const bombManager = createBombManager();
     const p1 = makePlayer('p1', 3, 3);
 
-    bombManager.placerBombe(p1, 10);
+    bombManager.placeBomb(p1, 10);
 
     expect(p1.bombStock).toBe(0);
     expect(p1.nextBombRechargeTick).toBe(10 + p1.bombRechargeTicks);
@@ -130,7 +130,7 @@ describe('BombManager', () => {
     const p1 = makePlayer('p1', 3, 3, { bombRechargeTicks: 30 });
     const players = new Map<string, PlayerState>([['p1', p1]]);
 
-    bombManager.placerBombe(p1, 10);
+    bombManager.placeBomb(p1, 10);
     expect(p1.bombStock).toBe(0);
 
     // Un tick avant l'echeance : rien n'est rendu
@@ -149,10 +149,10 @@ describe('BombManager', () => {
     const p1 = makePlayer('p1', 3, 3, { maxBombs: 2, bombStock: 2, bombRechargeTicks: 30 });
     const players = new Map<string, PlayerState>([['p1', p1]]);
 
-    bombManager.placerBombe(p1, 10);
+    bombManager.placeBomb(p1, 10);
     // Deuxieme bombe sur une autre case
     p1.position = { x: 3, y: 5 };
-    bombManager.placerBombe(p1, 12);
+    bombManager.placeBomb(p1, 12);
     expect(p1.bombStock).toBe(0);
 
     // Le joueur s'eloigne des bombes pour ne pas etre touche
@@ -174,7 +174,7 @@ describe('BombManager', () => {
     const p1 = makePlayer('p1', 3, 3);
     const players = new Map<string, PlayerState>([['p1', p1]]);
 
-    bombManager.placerBombe(p1, 10);
+    bombManager.placeBomb(p1, 10);
     // Eloigner p1
     p1.position = { x: 10, y: 10 };
 
@@ -195,7 +195,7 @@ describe('BombManager', () => {
       ['victim', victim]
     ]);
 
-    bombManager.placerBombe(killer, 10);
+    bombManager.placeBomb(killer, 10);
     killer.position = { x: 10, y: 10 }; // killer se met a l'abri
 
     bombManager.tick(10 + DEFAULT_GAME_CONFIG.bombCountdownTicks, map, players, []);
@@ -210,7 +210,7 @@ describe('BombManager', () => {
     const suicidal = makePlayer('p1', 3, 3, { score: 10 });
     const players = new Map<string, PlayerState>([['p1', suicidal]]);
 
-    bombManager.placerBombe(suicidal, 10);
+    bombManager.placeBomb(suicidal, 10);
     // suicidal reste sur place
     bombManager.tick(10 + DEFAULT_GAME_CONFIG.bombCountdownTicks, map, players, []);
 
@@ -227,7 +227,7 @@ describe('BombManager', () => {
       { id: 'pu-2', position: { x: 10, y: 10 }, type: PowerUpType.SPEED_UP }, // Hors portée
     ];
 
-    bombManager.placerBombe(p1, 10);
+    bombManager.placeBomb(p1, 10);
     p1.position = { x: 10, y: 10 }; // S'éloigner
 
     // Explosion au tick 10 + countdown

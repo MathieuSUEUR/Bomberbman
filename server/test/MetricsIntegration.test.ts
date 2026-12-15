@@ -18,7 +18,7 @@ describe('Métriques - intégration Room / RoomManager', () => {
     const metrics = new ServerMetrics();
     const room = new Room('metrics-room', 'Metrics', undefined, false, 4, metrics);
 
-    room.engine.emit('tick', room.engine.obtenirEtatActuel());
+    room.engine.emit('tick', room.engine.getState());
     room.engine.emit('bombExploded', {
       bombId: 'b1',
       ownerId: 'p1',

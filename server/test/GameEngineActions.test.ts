@@ -27,7 +27,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
   });
 
   const getPlayer = (id: string): PlayerState => {
-    const player = engine.obtenirEtatActuel().players[id];
+    const player = engine.getState().players[id];
     if (!player) {
       throw new Error(`Joueur ${id} non trouvé`);
     }
@@ -39,7 +39,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
   };
 
   const setCell = (x: number, y: number, cellType: CellType): void => {
-    engine.obtenirEtatActuel().grid[y][x] = cellType;
+    engine.getState().grid[y][x] = cellType;
   };
 
   describe('Déplacement des joueurs (Unitaires)', () => {
@@ -47,7 +47,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 1 });
       setCell(1, 2, CellType.EMPTY);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_DOWN' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_DOWN' });
       engine.tick();
 
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 2 });
@@ -57,7 +57,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 1 });
       setCell(2, 1, CellType.EMPTY);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
       engine.tick();
 
       expect(getPlayer('p1').position).toEqual({ x: 2, y: 1 });
@@ -68,7 +68,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       p1.position = { x: 1, y: 2 };
       setCell(1, 1, CellType.EMPTY);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_UP' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_UP' });
       engine.tick();
 
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 1 });
@@ -79,7 +79,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       p1.position = { x: 2, y: 1 };
       setCell(1, 1, CellType.EMPTY);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_LEFT' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_LEFT' });
       engine.tick();
 
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 1 });
@@ -88,11 +88,11 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
     it('ne devrait pas déplacer le joueur contre un mur indestructible de bordure', () => {
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 1 });
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_UP' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_UP' });
       engine.tick();
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 1 });
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_LEFT' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_LEFT' });
       engine.tick();
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 1 });
     });
@@ -101,7 +101,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 1 });
       setCell(2, 1, CellType.DESTRUCTIBLE_WALL);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
       engine.tick();
 
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 1 });
@@ -113,7 +113,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       setCell(1, 2, CellType.EMPTY);
       setCell(1, 3, CellType.EMPTY);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_DOWN' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_DOWN' });
       engine.tick();
 
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 3 });
@@ -124,7 +124,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       p1.isAlive = false;
       setCell(1, 2, CellType.EMPTY);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_DOWN' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_DOWN' });
       engine.tick();
 
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 1 });
@@ -132,13 +132,13 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
 
     it('devrait ignorer silencieusement une action pour un joueur inexistant', () => {
       expect(() => {
-        engine.ajouterAction({ playerId: 'inconnu', actionType: 'MOVE_DOWN' });
+        engine.enqueueAction({ playerId: 'inconnu', actionType: 'MOVE_DOWN' });
         engine.tick();
       }).not.toThrow();
     });
 
     it('ne devrait pas bouger si la direction demandée est inconnue', () => {
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_TELEPORT' as unknown as 'MOVE_UP' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_TELEPORT' as unknown as 'MOVE_UP' });
       engine.tick();
 
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 1 });
@@ -156,7 +156,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
         explodeAtTick: 50,
       });
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
       engine.tick();
 
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 1 });
@@ -166,12 +166,12 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
   describe('Pose de bombes (Unitaires)', () => {
     it('devrait poser une bombe sur la case actuelle et décrémenter bombStock', () => {
       expect(getPlayer('p1').bombStock).toBe(1);
-      expect(engine.obtenirEtatActuel().bombs).toHaveLength(0);
+      expect(engine.getState().bombs).toHaveLength(0);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
       engine.tick();
 
-      const etat = engine.obtenirEtatActuel();
+      const etat = engine.getState();
       expect(etat.bombs).toHaveLength(1);
       expect(etat.bombs[0].ownerId).toBe('p1');
       expect(etat.bombs[0].position).toEqual({ x: 1, y: 1 });
@@ -182,10 +182,10 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       const p1 = getInternalPlayers().get('p1')!;
       p1.bombStock = 0;
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
       engine.tick();
 
-      expect(engine.obtenirEtatActuel().bombs).toHaveLength(0);
+      expect(engine.getState().bombs).toHaveLength(0);
       expect(getPlayer('p1').bombStock).toBe(0);
     });
 
@@ -194,16 +194,16 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       p1.maxBombs = 2;
       p1.bombStock = 2;
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
       engine.tick();
 
-      expect(engine.obtenirEtatActuel().bombs).toHaveLength(1);
+      expect(engine.getState().bombs).toHaveLength(1);
       expect(getPlayer('p1').bombStock).toBe(1);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
       engine.tick();
 
-      expect(engine.obtenirEtatActuel().bombs).toHaveLength(1);
+      expect(engine.getState().bombs).toHaveLength(1);
       expect(getPlayer('p1').bombStock).toBe(1);
     });
 
@@ -212,10 +212,10 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       const p1 = getInternalPlayers().get('p1')!;
       p1.isAlive = false;
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
       engine.tick();
 
-      expect(engine.obtenirEtatActuel().bombs).toHaveLength(0);
+      expect(engine.getState().bombs).toHaveLength(0);
       expect(getPlayer('p1').bombStock).toBe(1);
     });
   });
@@ -225,8 +225,8 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       setCell(1, 2, CellType.EMPTY);
       setCell(2, 2, CellType.EMPTY);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_DOWN' });
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_DOWN' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
       engine.tick();
 
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 2 });
@@ -235,7 +235,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
     it('devrait vider la file après le tick et ne pas ré-exécuter les actions', () => {
       setCell(1, 2, CellType.EMPTY);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_DOWN' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_DOWN' });
       engine.tick();
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 2 });
 
@@ -248,8 +248,8 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       const p2InitialPos = { ...getPlayer('p2').position };
       setCell(p2InitialPos.x, p2InitialPos.y + 1, CellType.EMPTY);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_DOWN' });
-      engine.ajouterAction({ playerId: 'p2', actionType: 'MOVE_DOWN' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_DOWN' });
+      engine.enqueueAction({ playerId: 'p2', actionType: 'MOVE_DOWN' });
       engine.tick();
 
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 2 });
@@ -264,10 +264,10 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
         explodedEventReceived = payload;
       });
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
       engine.tick();
 
-      expect(engine.obtenirEtatActuel().bombs).toHaveLength(1);
+      expect(engine.getState().bombs).toHaveLength(1);
 
       const countdown = DEFAULT_GAME_CONFIG.bombCountdownTicks;
       for (let i = 0; i < countdown - 1; i++) {
@@ -275,7 +275,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       }
 
       expect(explodedEventReceived).toBeNull();
-      expect(engine.obtenirEtatActuel().bombs).toHaveLength(1);
+      expect(engine.getState().bombs).toHaveLength(1);
 
       engine.tick();
 
@@ -283,14 +283,14 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       const payload = explodedEventReceived as unknown as BombExplodedPayload;
       expect(payload.ownerId).toBe('p1');
       expect(payload.position).toEqual({ x: 1, y: 1 });
-      expect(engine.obtenirEtatActuel().bombs).toHaveLength(0);
-      expect(engine.obtenirEtatActuel().explosions.length).toBeGreaterThan(0);
+      expect(engine.getState().bombs).toHaveLength(0);
+      expect(engine.getState().explosions.length).toBeGreaterThan(0);
     });
 
     it('devrait détruire les murs destructibles dans le rayon de déflagration', () => {
       setCell(1, 2, CellType.DESTRUCTIBLE_WALL);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
       engine.tick();
 
       const countdown = DEFAULT_GAME_CONFIG.bombCountdownTicks;
@@ -298,7 +298,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
         engine.tick();
       }
 
-      expect(engine.obtenirEtatActuel().grid[2][1]).toBe(CellType.EMPTY);
+      expect(engine.getState().grid[2][1]).toBe(CellType.EMPTY);
     });
 
     it('devrait éliminer un joueur situé dans le souffle et émettre playerEliminated', () => {
@@ -311,7 +311,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       p2.position = { x: 1, y: 2 };
       setCell(1, 2, CellType.EMPTY);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
       engine.tick();
 
       const countdown = DEFAULT_GAME_CONFIG.bombCountdownTicks;
@@ -329,7 +329,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
         eliminatedPlayerId = data.playerId;
       });
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
       engine.tick();
 
       const countdown = DEFAULT_GAME_CONFIG.bombCountdownTicks;
@@ -350,7 +350,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       setCell(2, 1, CellType.EMPTY);
       setCell(1, 2, CellType.EMPTY);
 
-      engine.ajouterAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
+      engine.enqueueAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
       engine.tick();
 
       const p1 = getInternalPlayers().get('p1')!;
@@ -362,7 +362,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
         engine.tick();
       }
 
-      expect(engine.obtenirEtatActuel().explosions.some(
+      expect(engine.getState().explosions.some(
         e => e.position.x === 1 && e.position.y === 2
       )).toBe(true);
 
@@ -370,7 +370,7 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       p2.position = { x: 2, y: 2 };
       setCell(2, 2, CellType.EMPTY);
 
-      engine.ajouterAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
+      engine.enqueueAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
       engine.tick();
 
       expect(eliminatedPlayerId).toBe('p2');
@@ -393,8 +393,8 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       engine.stopGameLoop();
     });
 
-    it('devrait fournir un état complet et cohérent via obtenirEtatActuel()', () => {
-      const state = engine.obtenirEtatActuel();
+    it('devrait fournir un état complet et cohérent via getState()', () => {
+      const state = engine.getState();
 
       expect(state.status).toBe('IN_PROGRESS');
       expect(state.tick).toBe(0);

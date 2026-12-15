@@ -1011,3 +1011,40 @@ kbd {
   background: rgba(255, 255, 255, 0.2);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
+
+/* ================================================= */
+/* Messages du menu et du salon                      */
+/* ================================================= */
+
+.form-error {
+  width: 100%;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  border-radius: 10px;
+  text-align: left;
+}
+
+.form-error[hidden] {
+  display: none;
+}
+
+.lobby-room-code {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary-end);
+  letter-spacing: 0.5px;
+}
+
+.lobby-room-code:empty {
+  display: none;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
