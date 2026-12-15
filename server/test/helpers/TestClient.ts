@@ -4,6 +4,12 @@ import type { ClientMessage, ServerMessage } from '@bomberman/shared';
 type MessageOfType<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>;
 
 /**
+ * Délai d'attente par défaut d'un message : inférieur au testTimeout de Vitest (15 s),
+ * pour que l'échec nomme le message manquant au lieu d'un timeout générique.
+ */
+const DEFAULT_WAIT_TIMEOUT_MS = 10_000;
+
+/**
  * Client WebSocket de test : se connecte au serveur, mémorise les messages reçus
  * et permet d'attendre un message précis (par type et prédicat optionnel).
  */
@@ -15,9 +21,15 @@ export class TestClient {
     resolve: (message: ServerMessage) => void;
   }> = [];
 
+  /** Code de fermeture reçu, mémorisé pour waitForClose() appelé après coup. */
+  private closeCode: number | null = null;
+
   private constructor(ws: WebSocket) {
     this.ws = ws;
     this.ws.on('message', (data) => this.dispatch(JSON.parse(data.toString())));
+    this.ws.on('close', (code) => {
+      this.closeCode = code;
+    });
   }
 
   /**
@@ -36,11 +48,12 @@ export class TestClient {
 
   /**
    * Attend le prochain message d'un type donné (éventuellement filtré), en consommant
-   * d'abord les messages déjà reçus.
+   * d'abord les messages déjà reçus. Échoue avec un message explicite après timeoutMs.
    */
   public waitFor<T extends ServerMessage['type']>(
     type: T,
     predicate: (message: MessageOfType<T>) => boolean = () => true,
+    timeoutMs: number = DEFAULT_WAIT_TIMEOUT_MS,
   ): Promise<MessageOfType<T>> {
     const matches = (message: ServerMessage): message is MessageOfType<T> =>
       message.type === type && predicate(message as MessageOfType<T>);
@@ -50,14 +63,28 @@ export class TestClient {
       return Promise.resolve(this.received.splice(index, 1)[0] as MessageOfType<T>);
     }
 
-    return new Promise((resolve) => {
-      this.waiters.push({ predicate: matches, resolve: (message) => resolve(message as MessageOfType<T>) });
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        predicate: matches,
+        resolve: (message: ServerMessage) => {
+          clearTimeout(timer);
+          resolve(message as MessageOfType<T>);
+        },
+      };
+
+      const timer = setTimeout(() => {
+        const waiterIndex = this.waiters.indexOf(waiter);
+        if (waiterIndex !== -1) this.waiters.splice(waiterIndex, 1);
+        reject(new Error(`Message ${type} attendu, non reçu après ${timeoutMs} ms.`));
+      }, timeoutMs);
+
+      this.waiters.push(waiter);
     });
   }
 
-  /** Attend la fermeture de la connexion et retourne son code. */
+  /** Attend la fermeture de la connexion et retourne son code (1007, 1009...). */
   public waitForClose(): Promise<number> {
-    if (this.ws.readyState === WebSocket.CLOSED) return Promise.resolve(this.ws.readyState);
+    if (this.closeCode !== null) return Promise.resolve(this.closeCode);
     return new Promise((resolve) => this.ws.once('close', (code) => resolve(code)));
   }
 
