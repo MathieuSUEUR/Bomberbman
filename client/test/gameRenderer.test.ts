@@ -37,6 +37,7 @@ function createRecordingCanvas() {
 describe('GameRenderer - rendu Canvas d un GameState', () => {
   let bus: EventBus<ClientEvents>;
   let recording: ReturnType<typeof createRecordingCanvas>;
+  let renderer: GameRenderer;
 
   const countCalls = (method: string) =>
     recording.calls.filter((call) => call.method === method).length;
@@ -46,7 +47,14 @@ describe('GameRenderer - rendu Canvas d un GameState', () => {
   beforeEach(() => {
     bus = new EventBus<ClientEvents>();
     recording = createRecordingCanvas();
-    new GameRenderer(recording.canvas, bus);
+    renderer = new GameRenderer(recording.canvas, bus);
+  });
+
+  it('dessine un état transmis directement, sans passer par le bus', () => {
+    renderer.render(createGameState());
+
+    expect(recording.canvasSize).toEqual({ width: 250, height: 250 });
+    expect(textsDrawn()).toContain('Alice');
   });
 
   it('échoue explicitement si le Canvas 2D est indisponible', () => {

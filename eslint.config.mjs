@@ -8,7 +8,10 @@ export default tseslint.config(
     rules: {
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
-      'no-console': ['warn', { allow: ['warn', 'error', 'info'] }]
+      'no-console': ['warn', { allow: ['warn', 'error', 'info'] }],
+      // Équivalent de la règle SonarCloud S1848 (bug « majeur » qui fait échouer la Quality Gate) :
+      // un objet créé sans être gardé cache un constructeur à effets de bord.
+      'no-new': 'error'
     }
   },
   {
