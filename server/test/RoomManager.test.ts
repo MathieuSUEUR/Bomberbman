@@ -71,7 +71,7 @@ describe('Room - Tests unitaires de la classe Room', () => {
     const engine = room.engine;
     // Forcer le status en IN_PROGRESS
     (engine as unknown as { status: string }).status = 'IN_PROGRESS';
-    const spyDeconnecter = vi.spyOn(engine, 'deconnecterJoueur');
+    const spyDeconnecter = vi.spyOn(engine, 'disconnectPlayer');
 
     room.addPlayer('p1', mockWs, 'Alice');
     room.removePlayer('p1');
@@ -98,10 +98,10 @@ describe('Room - Tests unitaires de la classe Room', () => {
     room.addPlayer('p2', ws2, 'Bob');
 
     room.setPlayerReady('p1', true);
-    expect(room.engine.obtenirEtatActuel().status).toBe('WAITING');
+    expect(room.engine.getState().status).toBe('WAITING');
 
     room.setPlayerReady('p2', true);
-    expect(room.engine.obtenirEtatActuel().status).toBe('IN_PROGRESS');
+    expect(room.engine.getState().status).toBe('IN_PROGRESS');
   });
 
   it('devrait réinitialiser l engine si checkGameStart est déclenché après FINISHED', () => {
@@ -123,7 +123,7 @@ describe('Room - Tests unitaires de la classe Room', () => {
   });
 
   it('devrait transmettre les actions au GameEngine', () => {
-    const spyAction = vi.spyOn(room.engine, 'ajouterAction');
+    const spyAction = vi.spyOn(room.engine, 'enqueueAction');
     room.handleAction('p1', 'MOVE_UP');
     expect(spyAction).toHaveBeenCalledWith({ playerId: 'p1', actionType: 'MOVE_UP' });
   });

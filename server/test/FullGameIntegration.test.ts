@@ -187,7 +187,7 @@ describe('Tests d\'intégration de bout en bout - Flux complet d\'une partie', (
     }
 
     // 11. Vérifier que le statut du GameEngine est bien 'FINISHED' et la boucle arrêtée
-    expect(engine.obtenirEtatActuel().status).toBe('FINISHED');
+    expect(engine.getState().status).toBe('FINISHED');
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((engine as any).gameLoopInterval).toBeNull();
   });

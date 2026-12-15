@@ -43,7 +43,7 @@ export class GameEngine extends EventEmitter {
     private powerUpManager: PowerUpManager;
     // Ne jamais reassigner : BombManager et PowerUpManager modifient ce tableau en place
     private powerUps: PowerUp[];
-    private actionFile: PlayerAction[];
+    private actionQueue: PlayerAction[];
     private gameLoopInterval: NodeJS.Timeout | null = null;
 
     private suddenDeathIndex: number = 0;
@@ -58,7 +58,7 @@ export class GameEngine extends EventEmitter {
         this.powerUpManager = new PowerUpManager();
         this.powerUps = [];
         this.players = new Map();
-        this.actionFile = [];
+        this.actionQueue = [];
         this.suddenDeathIndex = 0;
         this.suddenDeathPositions = this.generateSpiralPositions(DEFAULT_GAME_CONFIG.gridWidth, DEFAULT_GAME_CONFIG.gridHeight);
     }
@@ -94,19 +94,24 @@ export class GameEngine extends EventEmitter {
      *
      * @returns true si l'action a été acceptée, false si la file est pleine
      */
-    public ajouterAction(action: PlayerAction): boolean {
-        if (this.actionFile.length >= MAX_PENDING_ACTIONS) return false;
+    public enqueueAction(action: PlayerAction): boolean {
+        if (this.actionQueue.length >= MAX_PENDING_ACTIONS) return false;
 
         let pendingForPlayer = 0;
-        for (const pending of this.actionFile) {
+        for (const pending of this.actionQueue) {
             if (pending.playerId === action.playerId) {
                 pendingForPlayer++;
                 if (pendingForPlayer >= MAX_PENDING_ACTIONS_PER_PLAYER) return false;
             }
         }
 
-        this.actionFile.push(action);
+        this.actionQueue.push(action);
         return true;
+    }
+
+    /** Nombre d'actions en attente de traitement au prochain tick. */
+    public getPendingActionCount(): number {
+        return this.actionQueue.length;
     }
 
     /**
@@ -148,35 +153,52 @@ export class GameEngine extends EventEmitter {
                     const pos = this.suddenDeathPositions[this.suddenDeathIndex++];
                     this.map.setCell(pos.x, pos.y, CellType.INDESTRUCTIBLE_WALL);
 
-                    // Éliminer tout joueur écrasé par le bloc
+                    // Un joueur écrasé par le bloc est éliminé, quelles que soient ses vies restantes
                     this.players.forEach(p => {
                         if (p.isAlive && p.position.x === pos.x && p.position.y === pos.y) {
-                            p.isAlive = false;
-                            this.emit('playerEliminated', { playerId: p.id });
+                            this.eliminatePlayer(p);
                         }
                     });
                 }
             }
         }
 
-        // si le jeu est terminé, on arrête la boucle de jeu et on émet un événement de fin de partie
-        if (this.checkGameOver()) {
-            this.status = 'FINISHED';
-            this.stopGameLoop();
+        this.finishGameIfOver();
 
-            const livingPlayers = Array.from(this.players.values()).filter(p => p.isAlive);
-            const winner = livingPlayers.length === 1 ? livingPlayers[0] : null;
+        return this.getState();
+    }
 
-            const gameOverPayload: GameOverPayload = {
-                winnerId: winner ? winner.id : null,
-                winnerName: winner ? winner.name : null,
-                scores: this.buildLeaderboard(winner ? winner.id : null)
-            };
+    /**
+     * Élimine définitivement un joueur (écrasement, déconnexion) et notifie les écouteurs.
+     * @param player Le joueur à éliminer
+     */
+    private eliminatePlayer(player: PlayerState): void {
+        player.isAlive = false;
+        player.lives = 0;
+        this.emit('playerEliminated', { playerId: player.id });
+    }
 
-            this.emit('gameOver', gameOverPayload);
-        }
+    /**
+     * Termine la partie si la condition de fin est atteinte (un survivant ou aucun) :
+     * passe au statut FINISHED, arrête la boucle et émet `gameOver` avec le classement.
+     * Point unique de fin de partie, appelé après chaque tick et chaque déconnexion.
+     */
+    private finishGameIfOver(): void {
+        if (!this.checkGameOver()) return;
 
-        return this.obtenirEtatActuel();
+        this.status = 'FINISHED';
+        this.stopGameLoop();
+
+        const livingPlayers = Array.from(this.players.values()).filter(p => p.isAlive);
+        const winner = livingPlayers.length === 1 ? livingPlayers[0] : null;
+
+        const gameOverPayload: GameOverPayload = {
+            winnerId: winner ? winner.id : null,
+            winnerName: winner ? winner.name : null,
+            scores: this.buildLeaderboard(winner ? winner.id : null)
+        };
+
+        this.emit('gameOver', gameOverPayload);
     }
 
     /** Cree les joueurs du lobby a leurs positions de depart et lance la boucle de jeu. */
@@ -248,7 +270,7 @@ export class GameEngine extends EventEmitter {
         this.powerUpManager = new PowerUpManager();
         this.powerUps.length = 0;
         this.players.clear();
-        this.actionFile = [];
+        this.actionQueue = [];
         this.suddenDeathIndex = 0;
         this.suddenDeathPositions = this.generateSpiralPositions(DEFAULT_GAME_CONFIG.gridWidth, DEFAULT_GAME_CONFIG.gridHeight);
     }
@@ -257,45 +279,29 @@ export class GameEngine extends EventEmitter {
      * Gère la déconnexion d'un joueur en cours de partie.
      * Le joueur est marqué comme éliminé et la fin de partie est vérifiée.
      */
-    public deconnecterJoueur(playerId: string): void {
+    public disconnectPlayer(playerId: string): void {
         const player = this.players.get(playerId);
         if (!player) return;
 
         if (player.isAlive) {
-            player.isAlive = false;
-            player.lives = 0;
-            this.emit('playerEliminated', { playerId });
+            this.eliminatePlayer(player);
         }
 
-        if (this.status === 'IN_PROGRESS' && this.checkGameOver()) {
-            this.status = 'FINISHED';
-            this.stopGameLoop();
-
-            const livingPlayers = Array.from(this.players.values()).filter(p => p.isAlive);
-            const winner = livingPlayers.length === 1 ? livingPlayers[0] : null;
-
-            const gameOverPayload: GameOverPayload = {
-                winnerId: winner ? winner.id : null,
-                winnerName: winner ? winner.name : null,
-                scores: this.buildLeaderboard(winner ? winner.id : null)
-            };
-
-            this.emit('gameOver', gameOverPayload);
-        }
+        this.finishGameIfOver();
     }
 
     /** Retourne l'etat complet du jeu, joueurs convertis en objet serialisable. */
-    public obtenirEtatActuel(): GameState {
-        const playersPourClient: Record<string, PlayerState> = {};
-        this.players.forEach((etat, id) => {
-            playersPourClient[id] = etat;
+    public getState(): GameState {
+        const serializablePlayers: Record<string, PlayerState> = {};
+        this.players.forEach((playerState, id) => {
+            serializablePlayers[id] = playerState;
         });
 
         return {
             tick: this.tickCount,
             status: this.status,
             grid: this.map.getGrid(),
-            players: playersPourClient,
+            players: serializablePlayers,
             bombs: this.bombManager.getBombs(),
             explosions: this.bombManager.getExplosions(),
             powerUps: this.powerUps
@@ -307,13 +313,13 @@ export class GameEngine extends EventEmitter {
 
         // On vérifie que le jeu est bien en cours
         if (this.status !== 'IN_PROGRESS') {
-            this.actionFile = [];
+            this.actionQueue = [];
             return;
         }
 
         // On traite les actions en attente
-        while (this.actionFile.length > 0) {
-            const action = this.actionFile.shift();
+        while (this.actionQueue.length > 0) {
+            const action = this.actionQueue.shift();
             if (!action) continue;
 
             const player = this.players.get(action.playerId);
@@ -490,7 +496,7 @@ export class GameEngine extends EventEmitter {
      * @param player L'état du joueur
      */
     private playerPlaceBomb(player: PlayerState): void {
-        this.bombManager.placerBombe(player, this.tickCount);
+        this.bombManager.placeBomb(player, this.tickCount);
     }
 
     /**

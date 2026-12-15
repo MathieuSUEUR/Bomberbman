@@ -12,7 +12,7 @@ function getPlayers(engine: GameEngine): Map<string, PlayerState> {
 }
 
 function setCell(engine: GameEngine, x: number, y: number, type: CellType): void {
-  engine.obtenirEtatActuel().grid[y][x] = type;
+  engine.getState().grid[y][x] = type;
 }
 
 /**
@@ -23,7 +23,7 @@ function explodeSpawnBomb(engine: GameEngine): number {
   setCell(engine, 2, 1, CellType.EMPTY);
   setCell(engine, 1, 2, CellType.EMPTY);
 
-  engine.ajouterAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
+  engine.enqueueAction({ playerId: 'p1', actionType: 'PLACE_BOMB' });
   engine.tick();
 
   const players = getPlayers(engine);
@@ -34,7 +34,7 @@ function explodeSpawnBomb(engine: GameEngine): number {
     engine.tick();
   }
 
-  return engine.obtenirEtatActuel().tick;
+  return engine.getState().tick;
 }
 
 describe('GameEngine - Flammes et vies', () => {
@@ -52,7 +52,7 @@ describe('GameEngine - Flammes et vies', () => {
 
   it('ne tue pas un joueur multi-vies qui marche sur une flamme : une seule vie consommée', () => {
     const tickAfterExplosion = explodeSpawnBomb(engine);
-    expect(engine.obtenirEtatActuel().explosions.length).toBeGreaterThan(0);
+    expect(engine.getState().explosions.length).toBeGreaterThan(0);
 
     const p2 = getPlayers(engine).get('p2')!;
     p2.lives = 2;
@@ -66,14 +66,14 @@ describe('GameEngine - Flammes et vies', () => {
       eliminated.push(playerId),
     );
 
-    engine.ajouterAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
+    engine.enqueueAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
     engine.tick();
 
-    expect(engine.obtenirEtatActuel().tick).toBe(tickAfterExplosion + 1);
+    expect(engine.getState().tick).toBe(tickAfterExplosion + 1);
     expect(p2.isAlive).toBe(true);
     expect(p2.lives).toBe(1);
     expect(p2.invulnerableUntilTick).toBe(
-      engine.obtenirEtatActuel().tick + DEFAULT_GAME_CONFIG.invulnerabilityDurationTicks,
+      engine.getState().tick + DEFAULT_GAME_CONFIG.invulnerabilityDurationTicks,
     );
     expect(eliminated).toHaveLength(0);
   });
@@ -88,7 +88,7 @@ describe('GameEngine - Flammes et vies', () => {
     p2.nextMoveTick = 0;
     setCell(engine, 1, 1, CellType.EMPTY);
 
-    engine.ajouterAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
+    engine.enqueueAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
     engine.tick();
     expect(p2.lives).toBe(2);
 
@@ -96,7 +96,7 @@ describe('GameEngine - Flammes et vies', () => {
     p2.nextMoveTick = 0;
     p2.position = { x: 2, y: 1 };
     setCell(engine, 1, 1, CellType.EMPTY);
-    engine.ajouterAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
+    engine.enqueueAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
     engine.tick();
 
     expect(p2.isAlive).toBe(true);
@@ -105,7 +105,7 @@ describe('GameEngine - Flammes et vies', () => {
 
   it('ignore une flamme dont l expiration tombe sur le tick courant', () => {
     explodeSpawnBomb(engine);
-    expect(engine.obtenirEtatActuel().explosions.length).toBeGreaterThan(0);
+    expect(engine.getState().explosions.length).toBeGreaterThan(0);
 
     const p2 = getPlayers(engine).get('p2')!;
     p2.lives = 2;
@@ -116,15 +116,15 @@ describe('GameEngine - Flammes et vies', () => {
 
     // On avance jusqu'à un tick avant l'expiration des flammes (créées au tick 61,
     // expiration au tick 71).
-    while (engine.obtenirEtatActuel().tick < 70) {
+    while (engine.getState().tick < 70) {
       engine.tick();
       p2.nextMoveTick = 0;
     }
 
-    engine.ajouterAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
+    engine.enqueueAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
     engine.tick();
 
-    const state = engine.obtenirEtatActuel();
+    const state = engine.getState();
     expect(state.tick).toBe(71);
     expect(p2.position).toEqual({ x: 1, y: 1 });
     expect(p2.isAlive).toBe(true);
@@ -142,7 +142,7 @@ describe('GameEngine - Flammes et vies', () => {
     p2.nextMoveTick = 0;
     setCell(engine, 1, 1, CellType.EMPTY);
 
-    engine.ajouterAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
+    engine.enqueueAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
     engine.tick();
 
     expect(p2.isAlive).toBe(false);

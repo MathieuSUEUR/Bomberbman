@@ -114,8 +114,8 @@ export class Room {
         this.lobbyPlayers = this.lobbyPlayers.filter(p => p.id !== clientId);
         this.broadcastLobbyState();
 
-        if (this.engine.obtenirEtatActuel().status === 'IN_PROGRESS') {
-            this.engine.deconnecterJoueur(clientId);
+        if (this.engine.getState().status === 'IN_PROGRESS') {
+            this.engine.disconnectPlayer(clientId);
         }
     }
 
@@ -135,7 +135,7 @@ export class Room {
      * Transmet une action de joueur au moteur de cette salle.
      */
     public handleAction(clientId: string, actionType: ActionType): void {
-        const accepted = this.engine.ajouterAction({
+        const accepted = this.engine.enqueueAction({
             playerId: clientId,
             actionType
         });
@@ -163,7 +163,7 @@ export class Room {
      */
     public checkGameStart(): void {
         const canStart = this.lobbyPlayers.length >= 2 && this.lobbyPlayers.every(p => p.isReady);
-        const engineStatus = this.engine.obtenirEtatActuel().status;
+        const engineStatus = this.engine.getState().status;
 
         if (canStart && (engineStatus === 'WAITING' || engineStatus === 'FINISHED')) {
             if (engineStatus === 'FINISHED') {
@@ -172,7 +172,7 @@ export class Room {
 
             this.engine.initPlayers(this.lobbyPlayers);
             this.metrics?.increment('gamesStarted');
-            const initialState = this.engine.obtenirEtatActuel();
+            const initialState = this.engine.getState();
 
             this.broadcast({
                 type: 'GAME_START',
@@ -199,7 +199,7 @@ export class Room {
      * Vérifie si de nouveaux joueurs peuvent encore rejoindre cette salle.
      */
     public canJoin(): boolean {
-        const status = this.engine.obtenirEtatActuel().status;
+        const status = this.engine.getState().status;
         return this.lobbyPlayers.length < this.maxPlayers && status === 'WAITING';
     }
 
@@ -220,7 +220,7 @@ export class Room {
             playerCount: this.lobbyPlayers.length,
             maxPlayers: this.maxPlayers,
             canJoin: this.canJoin(),
-            status: this.engine.obtenirEtatActuel().status
+            status: this.engine.getState().status
         };
     }
 

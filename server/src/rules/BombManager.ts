@@ -31,13 +31,13 @@ export class BombManager {
      * La meche est fixe (DEFAULT_GAME_CONFIG.bombCountdownTicks).
      * Retourne true si la bombe a ete posee.
      */
-    public placerBombe(player: PlayerState, currentTick: number): boolean {
+    public placeBomb(player: PlayerState, currentTick: number): boolean {
         if (!player.isAlive || player.bombStock <= 0 ) return false;
         
 
         const { x, y } = player.position;
-        const dejaUneBombe = this.bombs.some(b => b.position.x === x && b.position.y === y);
-        if (dejaUneBombe) return false;
+        const hasBombAlready = this.bombs.some(b => b.position.x === x && b.position.y === y);
+        if (hasBombAlready) return false;
 
         player.bombStock--;
         if (player.nextBombRechargeTick === null) {
@@ -59,7 +59,7 @@ export class BombManager {
      * Rend une bombe aux joueurs dont le chrono de recharge est arrive a echeance.
      * Le chrono redemarre tant que le stock n'est pas plein.
      */
-    private rechargerBombes(currentTick: number, players: Map<string, PlayerState>): void {
+    private rechargeBombs(currentTick: number, players: Map<string, PlayerState>): void {
         for (const player of players.values()) {
             if (!player.isAlive) continue;
 
@@ -96,9 +96,9 @@ export class BombManager {
     ): { explodedBombs: BombExplodedPayload[], eliminatedPlayers: string[] } {
         this.explosions = this.explosions.filter(e => e.expiresAtTick > currentTick);
 
-        this.rechargerBombes(currentTick, players);
+        this.rechargeBombs(currentTick, players);
 
-        const bombsAExploser = this.bombs.filter(b => currentTick >= b.explodeAtTick);
+        const bombsToExplode = this.bombs.filter(b => currentTick >= b.explodeAtTick);
         this.bombs = this.bombs.filter(b => currentTick < b.explodeAtTick);
 
         const explodedBombs: BombExplodedPayload[] = [];
@@ -106,15 +106,15 @@ export class BombManager {
 
         // Un for...of sur un tableau parcourt aussi les elements ajoutes pendant la boucle :
         // les bombes declenchees en chaine sont donc traitees dans le meme tick.
-        for (const bomb of bombsAExploser) {
-            const res = this.exploser(bomb, currentTick, map, players, powerUps);
+        for (const bomb of bombsToExplode) {
+            const res = this.explodeBomb(bomb, currentTick, map, players, powerUps);
             explodedBombs.push(res.bombPayload);
             res.eliminatedPlayers.forEach(id => eliminatedPlayers.add(id));
 
             for (const cell of res.bombPayload.affectedCells) {
                 const index = this.bombs.findIndex(b => b.position.x === cell.x && b.position.y === cell.y);
                 if (index !== -1) {
-                    bombsAExploser.push(this.bombs.splice(index, 1)[0]);
+                    bombsToExplode.push(this.bombs.splice(index, 1)[0]);
                 }
             }
         }
@@ -126,7 +126,7 @@ export class BombManager {
      * Fait exploser une bombe dans les 4 directions, detruit le premier mur destructible
      * de chaque direction, retire une vie aux joueurs touches et elimine ceux a 0 vie.
      */
-    private exploser(
+    private explodeBomb(
         bomb: BombState,
         currentTick: number,
         map: GameMap,
@@ -158,7 +158,7 @@ export class BombManager {
 
                 if (cell === CellType.DESTRUCTIBLE_WALL) {
                     map.setCell(nx, ny, CellType.EMPTY);
-                    this.tenterSpawnPowerUp(nx, ny, powerUps);
+                    this.trySpawnPowerUp(nx, ny, powerUps);
                     const owner = players.get(bomb.ownerId);
                     if (owner) {
                         owner.score = (owner.score || 0) + SCORE_VALUES.DESTROY_WALL;
@@ -218,7 +218,7 @@ export class BombManager {
      * Fait apparaitre un power-up de type aleatoire avec la probabilite
      * powerUpDropPercentage (en pourcentage, donc comparee a un tirage sur 100).
      */
-    private tenterSpawnPowerUp(x: number, y: number, powerUps: PowerUp[]): void {
+    private trySpawnPowerUp(x: number, y: number, powerUps: PowerUp[]): void {
         if (Math.random() * 100 >= DEFAULT_GAME_CONFIG.powerUpDropPercentage) return;
 
         const types = Object.values(PowerUpType);
