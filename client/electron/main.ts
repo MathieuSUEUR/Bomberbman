@@ -15,11 +15,6 @@ export const RENDERER_DIST = path.join(process.env.APP_ROOT, 'dist')
 
 let win: BrowserWindow | null
 
-/** L'interface ne doit jamais quitter l'application (lien piégé, redirection...). */
-function isAppUrl(url: string): boolean {
-  return VITE_DEV_SERVER_URL ? url.startsWith(VITE_DEV_SERVER_URL) : url.startsWith('file://')
-}
-
 function createWindow() {
   win = new BrowserWindow({
     width: 1024,
@@ -36,9 +31,12 @@ function createWindow() {
     },
   })
 
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  win.webContents.on('will-navigate', (event, url) => {
-    if (!isAppUrl(url)) event.preventDefault()
+  // L'interface tient dans une seule page et ne navigue jamais : toute navigation (lien piégé,
+  // redirection, autre fichier local...) est bloquée, sauf le rechargement de la page elle-même.
+  const { webContents } = win
+  webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  webContents.on('will-navigate', (event, url) => {
+    if (url !== webContents.getURL()) event.preventDefault()
   })
 
   if (VITE_DEV_SERVER_URL) {
