@@ -1,0 +1,40 @@
+# Mises à jour automatiques des dépendances (sécurité et maintenance).
+# Les PR de Dependabot ciblent develop, comme toute contribution (GitFlow),
+# et passent par la même CI et la même revue que le reste du code.
+version: 2
+updates:
+  # Dépendances npm du monorepo (lockfile unique à la racine pour shared, server et client)
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      # Les mises à jour mineures et correctives sont regroupées pour limiter le bruit
+      outillage:
+        update-types: [minor, patch]
+
+  # Actions utilisées par les workflows GitHub
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: ci
+
+  # Image de base du Dockerfile serveur
+  - package-ecosystem: docker
+    directory: /server
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build
