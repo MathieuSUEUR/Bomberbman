@@ -6,6 +6,9 @@ import { CellType, type GameState, type PlayerState } from '@bomberman/shared';
 import { eventBus, type EventBus } from '../core/EventBus';
 import type { ClientEvents } from '../core/events';
 
+/** Taille de la police du nom affiché au-dessus de chaque joueur. */
+const PLAYER_NAME_FONT_SIZE_PX = 10;
+
 /**
  * Rendu Canvas 2D d'un GameState (format du protocole, qu'il vienne du serveur ou du mock).
  * La vue ne fait que dessiner : elle ne connaît ni le réseau ni les règles du jeu.
@@ -277,15 +280,17 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Nom du joueur au-dessus
+    // Nom du joueur au-dessus du sprite, abaissé pour la première rangée : le sprite
+    // dépasse de sa case vers le haut, et le nom sortirait alors du canevas.
+    const nameY = Math.max(PLAYER_NAME_FONT_SIZE_PX + 2, py + offsetY - 2);
     ctx.save();
-    ctx.font = 'bold 10px Outfit, sans-serif';
+    ctx.font = `bold ${PLAYER_NAME_FONT_SIZE_PX}px Outfit, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     ctx.fillStyle = player.id === this.localPlayerId ? '#FFD700' : '#ffffff';
     ctx.shadowColor = '#000';
     ctx.shadowBlur = 4;
-    ctx.fillText(player.name, px + ts / 2, py + offsetY - 2);
+    ctx.fillText(player.name, px + ts / 2, nameY);
     ctx.restore();
   }
 }

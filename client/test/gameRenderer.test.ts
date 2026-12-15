@@ -84,6 +84,17 @@ describe('GameRenderer - rendu Canvas d un GameState', () => {
     expect(textsDrawn()).not.toContain('Bob');
   });
 
+  it('garde le nom d un joueur de la première rangée dans le canevas', () => {
+    // Le joueur des fixtures est en (1, 1) : la rangée la plus haute accessible
+    bus.emit('GAME_STATE_UPDATE', createGameState());
+
+    const nameCall = recording.calls.find(
+      (call) => call.method === 'fillText' && call.args[0] === 'Alice',
+    );
+    // textBaseline « bottom » : le texte occupe les 10 px au-dessus de y
+    expect(nameCall?.args[2]).toBeGreaterThanOrEqual(10);
+  });
+
   it('met en avant le joueur local identifié par WELCOME', () => {
     bus.emit('WELCOME', { playerId: 'p1' });
     bus.emit('GAME_STATE_UPDATE', createGameState());
