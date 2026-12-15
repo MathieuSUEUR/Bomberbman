@@ -169,23 +169,17 @@ describe('SocketManager - Tests d\'intégration réseau WebSocket', () => {
     }
   });
 
-  it('devrait transmettre une action (ACTION) vers le GameEngine', async () => {
+  it('devrait ignorer une ACTION envoyée par un client qui n a rejoint aucun salon', async () => {
     const client = await createClient();
-    const welcome = await client.waitForMessage((m) => m.type === 'WELCOME');
-    let playerId = '';
-    if (welcome.type === 'WELCOME') {
-      playerId = welcome.payload.playerId;
-    }
+    await client.waitForMessage((m) => m.type === 'WELCOME');
 
-    client.send({
-      type: 'ACTION',
-      payload: { actionType: 'MOVE_UP' }
-    });
+    client.send({ type: 'ACTION', payload: { actionType: 'MOVE_UP' } });
 
-    expect(() => {
-      engine.tick();
-    }).not.toThrow();
-    expect(playerId).toBeDefined();
+    // Un aller-retour PING/PONG garantit que le serveur a traité l'ACTION envoyée avant
+    client.send({ type: 'PING', payload: { timestamp: 1 } });
+    await client.waitForMessage((m) => m.type === 'PONG');
+
+    expect(engine.getPendingActionCount()).toBe(0);
   });
 
   it('devrait répondre à un message PING par un PONG', async () => {
@@ -373,7 +367,7 @@ describe('SocketManager - Tests d\'intégration réseau WebSocket', () => {
     const errorMsg = await client.waitForMessage((m) => m.type === 'ERROR');
     expect(errorMsg.type).toBe('ERROR');
     if (errorMsg.type === 'ERROR') {
-      expect(errorMsg.payload.message).toContain('Invalid JSON');
+      expect(errorMsg.payload.code).toBe('INVALID_JSON');
     }
   });
 
