@@ -120,14 +120,7 @@ export class GameEngine extends EventEmitter {
 
         // Le ramassage passe avant les explosions : un bonus ne peut pas etre ramasse
         // sur une case ou le joueur vient de mourir
-        const pickups = this.powerUpManager.collect(this.players, this.powerUps);
-        pickups.forEach(pickup => {
-            const player = this.players.get(pickup.playerId);
-            if (player) {
-                player.score = (player.score || 0) + SCORE_VALUES.PICKUP_POWERUP;
-            }
-            this.emit('powerUpCollected', pickup);
-        });
+        this.collectPowerUps();
 
         const tickResult = this.bombManager.tick(this.tickCount, this.map, this.players, this.powerUps);
 
@@ -177,6 +170,18 @@ export class GameEngine extends EventEmitter {
         }
 
         return this.obtenirEtatActuel();
+    }
+
+    /** Ramasse les power-ups sous les joueurs vivants, ajoute les points et notifie les ecouteurs. */
+    private collectPowerUps(): void {
+        const pickups = this.powerUpManager.collect(this.players, this.powerUps);
+        pickups.forEach(pickup => {
+            const player = this.players.get(pickup.playerId);
+            if (player) {
+                player.score = (player.score || 0) + SCORE_VALUES.PICKUP_POWERUP;
+            }
+            this.emit('powerUpCollected', pickup);
+        });
     }
 
     /** Cree les joueurs du lobby a leurs positions de depart et lance la boucle de jeu. */
@@ -443,6 +448,8 @@ export class GameEngine extends EventEmitter {
         player.position = newPos;
         moved = true;
 
+        // Ramassage a chaque case traversee : avec speed > 1, la case d'arrivee ne suffit pas
+        this.collectPowerUps();
         this.checkPlayerExplosionCollision(player);
 
         if (!player.isAlive) break;
