@@ -1,12 +1,15 @@
+// @vitest-environment happy-dom
 /**
  * Tests unitaires pour GameOverManager
- * Vérifient la résolution de l'état (victoire/défaite/nul) et la structure HTML de la modale.
+ * Vérifient la structure HTML de la modale et son comportement réel (victoire/défaite/nul, boutons).
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eventBus } from '../src/core/EventBus.js';
+import { GameOverManager } from '../src/view/GameOverManager';
+import { byId, click, loadIndexHtml } from './helpers/dom';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -112,35 +115,86 @@ describe('Modale Game Over - Événements EventBus', () => {
   });
 });
 
-// ---- Tests de résolution d'état (logique pure) ----
+// ---- Tests de la modale réelle (DOM simulé par happy-dom) ----
 
-describe("Résolution de l'état Game Over (logique métier)", () => {
-  // On teste la logique de resolveState directement en la réimplémentant ici
-  // (GameOverManager est couplé au DOM, les tests DOM nécessiteraient jsdom)
-  type GameOverState = 'victory' | 'defeat' | 'draw';
+describe('GameOverManager - affichage de la modale', () => {
+  let onPlayAgain: ReturnType<typeof vi.fn<() => void>>;
+  let onBackToMenu: ReturnType<typeof vi.fn<() => void>>;
+  let manager: GameOverManager;
 
-  function resolveState(localPlayerId: string, winnerId: string | null): GameOverState {
-    if (winnerId === null) return 'draw';
-    return winnerId === localPlayerId ? 'victory' : 'defeat';
-  }
-
-  it('devrait retourner "victory" quand le winnerId correspond au joueur local', () => {
-    expect(resolveState('player-1', 'player-1')).toBe('victory');
+  beforeEach(() => {
+    vi.useFakeTimers();
+    loadIndexHtml();
+    onPlayAgain = vi.fn<() => void>();
+    onBackToMenu = vi.fn<() => void>();
+    manager = new GameOverManager(onPlayAgain, onBackToMenu);
   });
 
-  it('devrait retourner "defeat" quand le winnerId est un autre joueur', () => {
-    expect(resolveState('player-1', 'player-2')).toBe('defeat');
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
-  it('devrait retourner "draw" quand winnerId est null', () => {
-    expect(resolveState('player-1', null)).toBe('draw');
+  it('est masquée tant qu aucune partie n est terminée', () => {
+    expect(manager.isVisible()).toBe(false);
   });
 
-  it('devrait retourner "draw" pour un joueur anonyme avec winnerId null', () => {
-    expect(resolveState('', null)).toBe('draw');
+  it('affiche une victoire quand le gagnant est le joueur local, et met le focus sur « Rejouer »', () => {
+    manager.show({ localPlayerId: 'p1', winnerId: 'p1', winnerName: 'Alice' });
+    vi.advanceTimersByTime(400);
+
+    expect(manager.isVisible()).toBe(true);
+    expect(byId('game-over-title').textContent).toBe('VICTOIRE !');
+    expect(byId('game-over-winner-name').textContent).toBe('Alice');
+    expect(byId('game-over-winner-badge').style.display).toBe('inline-flex');
+    expect(document.querySelector('.game-over-modal')?.classList.contains('victory')).toBe(true);
+    expect(document.activeElement?.id).toBe('btn-play-again');
   });
 
-  it('devrait retourner "defeat" si localPlayerId est vide mais un gagnant existe', () => {
-    expect(resolveState('', 'player-2')).toBe('defeat');
+  it('affiche une défaite avec le nom du gagnant', () => {
+    manager.show({ localPlayerId: 'p1', winnerId: 'p2', winnerName: 'Bob' });
+
+    expect(byId('game-over-title').textContent).toBe('DÉFAITE...');
+    expect(byId('game-over-desc').textContent).toContain('Bob a remporté la partie');
+  });
+
+  it('affiche une défaite sobre quand le nom du gagnant est inconnu', () => {
+    manager.show({ localPlayerId: '', winnerId: 'p2' });
+
+    expect(byId('game-over-desc').textContent).toBe('Tu as été éliminé.');
+    expect(byId('game-over-winner-badge').style.display).toBe('none');
+  });
+
+  it('affiche un match nul sans badge de gagnant', () => {
+    manager.show({ localPlayerId: 'p1', winnerId: null, winnerName: null });
+
+    expect(byId('game-over-title').textContent).toBe('MATCH NUL');
+    expect(byId('game-over-winner-badge').style.display).toBe('none');
+  });
+
+  it('« Rejouer » ferme la modale et prévient le contrôleur', () => {
+    manager.show({ localPlayerId: 'p1', winnerId: 'p1' });
+    click('btn-play-again');
+
+    expect(manager.isVisible()).toBe(false);
+    expect(onPlayAgain).toHaveBeenCalledOnce();
+  });
+
+  it('« Menu principal », le fond et Échap ramènent au menu', () => {
+    manager.show({ localPlayerId: 'p1', winnerId: 'p1' });
+    click('btn-back-to-menu');
+
+    manager.show({ localPlayerId: 'p1', winnerId: 'p1' });
+    document.querySelector<HTMLElement>('.game-over-backdrop')?.click();
+
+    manager.show({ localPlayerId: 'p1', winnerId: 'p1' });
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    expect(onBackToMenu).toHaveBeenCalledTimes(3);
+    expect(manager.isVisible()).toBe(false);
+  });
+
+  it('ignore Échap quand la modale est déjà fermée', () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(onBackToMenu).not.toHaveBeenCalled();
   });
 });

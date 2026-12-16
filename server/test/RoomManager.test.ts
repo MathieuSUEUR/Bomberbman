@@ -71,7 +71,7 @@ describe('Room - Tests unitaires de la classe Room', () => {
     const engine = room.engine;
     // Forcer le status en IN_PROGRESS
     (engine as unknown as { status: string }).status = 'IN_PROGRESS';
-    const spyDeconnecter = vi.spyOn(engine, 'deconnecterJoueur');
+    const spyDeconnecter = vi.spyOn(engine, 'disconnectPlayer');
 
     room.addPlayer('p1', mockWs, 'Alice');
     room.removePlayer('p1');
@@ -98,10 +98,10 @@ describe('Room - Tests unitaires de la classe Room', () => {
     room.addPlayer('p2', ws2, 'Bob');
 
     room.setPlayerReady('p1', true);
-    expect(room.engine.obtenirEtatActuel().status).toBe('WAITING');
+    expect(room.engine.getState().status).toBe('WAITING');
 
     room.setPlayerReady('p2', true);
-    expect(room.engine.obtenirEtatActuel().status).toBe('IN_PROGRESS');
+    expect(room.engine.getState().status).toBe('IN_PROGRESS');
   });
 
   it('devrait réinitialiser l engine si checkGameStart est déclenché après FINISHED', () => {
@@ -122,10 +122,26 @@ describe('Room - Tests unitaires de la classe Room', () => {
     expect(spyReset).toHaveBeenCalled();
   });
 
-  it('devrait transmettre les actions au GameEngine', () => {
-    const spyAction = vi.spyOn(room.engine, 'ajouterAction');
+  it('devrait transmettre les actions au GameEngine pendant une partie', () => {
+    room.addPlayer('p1', mockWs, 'Alice');
+    room.addPlayer('p2', mockWs, 'Bob');
+    room.setPlayerReady('p1', true);
+    room.setPlayerReady('p2', true);
+    const spyAction = vi.spyOn(room.engine, 'enqueueAction');
+
     room.handleAction('p1', 'MOVE_UP');
+
     expect(spyAction).toHaveBeenCalledWith({ playerId: 'p1', actionType: 'MOVE_UP' });
+  });
+
+  it('ignore les actions envoyées depuis le lobby (elles s exécuteraient au premier tick)', () => {
+    room.addPlayer('p1', mockWs, 'Alice');
+    const spyAction = vi.spyOn(room.engine, 'enqueueAction');
+
+    room.handleAction('p1', 'PLACE_BOMB');
+
+    expect(spyAction).not.toHaveBeenCalled();
+    expect(room.engine.getPendingActionCount()).toBe(0);
   });
 
   it('devrait propager les événements du GameEngine aux clients', () => {
@@ -275,5 +291,124 @@ describe('RoomManager - Tests unitaires du gestionnaire de salles', () => {
 
     roomManager.destroyAll();
     expect(roomManager.listRooms().length).toBe(0);
+  });
+});
+
+describe('RoomManager - Limite de salons et réouverture après une partie', () => {
+  const openSocket = (): WebSocket =>
+    ({ readyState: WebSocket.OPEN, send: vi.fn() }) as unknown as WebSocket;
+
+  it('refuse un nouveau salon quand la limite est atteinte par des salons occupés', () => {
+    const roomManager = new RoomManager(undefined, { maxRooms: 2 });
+    roomManager.getOrCreateRoom('default', 'Salon Principal', undefined, true);
+    expect(roomManager.joinRoom('c1', openSocket(), 'Alice', 'SALON-1').success).toBe(true);
+
+    const refused = roomManager.joinRoom('c2', openSocket(), 'Bob', 'SALON-2');
+
+    expect(refused).toMatchObject({ success: false, code: 'ROOM_LIMIT_REACHED' });
+    expect(roomManager.listRooms()).toHaveLength(2);
+    roomManager.destroyAll();
+  });
+
+  it('libère les salons vides jamais rejoints, une fois le délai de grâce écoulé', () => {
+    vi.useFakeTimers({ now: 0 });
+    try {
+      const roomManager = new RoomManager(undefined, { maxRooms: 2, emptyRoomGraceMs: 30_000 });
+      roomManager.getOrCreateRoom('default', 'Salon Principal', undefined, true);
+      roomManager.createRoom({ id: 'ABANDONNE' });
+
+      // Tout juste créé : son créateur doit encore pouvoir le rejoindre
+      vi.setSystemTime(29_999);
+      expect(roomManager.hasCapacityForNewRoom()).toBe(false);
+      expect(roomManager.getRoom('ABANDONNE')).toBeDefined();
+
+      vi.setSystemTime(30_000);
+      expect(roomManager.hasCapacityForNewRoom()).toBe(true);
+      expect(roomManager.getRoom('ABANDONNE')).toBeUndefined();
+      expect(roomManager.getDefaultRoom()).toBeDefined();
+      roomManager.destroyAll();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuse de créer un salon avec un identifiant déjà pris au lieu de l écraser', () => {
+    const roomManager = new RoomManager();
+    const original = roomManager.createRoom({ id: 'UNIQUE' });
+    roomManager.joinRoom('c1', openSocket(), 'Alice', 'UNIQUE');
+
+    expect(() => roomManager.createRoom({ id: 'UNIQUE' })).toThrow(/existe déjà/);
+    expect(roomManager.getRoom('UNIQUE')).toBe(original);
+    expect(roomManager.getRoomByClientId('c1')).toBe(original);
+    roomManager.destroyAll();
+  });
+
+  it('autorise toujours à rejoindre un salon existant même à la limite', () => {
+    const roomManager = new RoomManager(undefined, { maxRooms: 1 });
+    roomManager.getOrCreateRoom('default', 'Salon Principal', undefined, true);
+
+    expect(roomManager.joinRoom('c1', openSocket(), 'Alice').success).toBe(true);
+    roomManager.destroyAll();
+  });
+
+  it('un JOIN refusé ne fait pas quitter son salon au joueur', () => {
+    const roomManager = new RoomManager(undefined, { maxRooms: 2 });
+    roomManager.getOrCreateRoom('default', 'Salon Principal', undefined, true);
+    roomManager.joinRoom('c1', openSocket(), 'Alice', 'MON-SALON');
+
+    // Cible inexistante alors que la limite est atteinte
+    const limitReached = roomManager.joinRoom('c1', openSocket(), 'Alice', 'AUTRE');
+    expect(limitReached).toMatchObject({ success: false, code: 'ROOM_LIMIT_REACHED' });
+    expect(roomManager.getRoomByClientId('c1')?.id).toBe('MON-SALON');
+
+    // Cible existante mais en pleine partie
+    roomManager.joinRoom('c2', openSocket(), 'Bob');
+    roomManager.joinRoom('c3', openSocket(), 'Charlie');
+    const defaultRoom = roomManager.getDefaultRoom();
+    defaultRoom?.setPlayerReady('c2', true);
+    defaultRoom?.setPlayerReady('c3', true);
+    expect(defaultRoom?.engine.getStatus()).toBe('IN_PROGRESS');
+
+    const gameInProgress = roomManager.joinRoom('c1', openSocket(), 'Alice');
+    expect(gameInProgress).toMatchObject({ success: false, code: 'JOIN_REFUSED' });
+    expect(roomManager.getRoomByClientId('c1')?.id).toBe('MON-SALON');
+    roomManager.destroyAll();
+  });
+
+  it('un JOIN vers le salon où l on est déjà ne le détruit pas et renvoie l état du salon', () => {
+    const roomManager = new RoomManager();
+    roomManager.createRoom({ id: 'PERSO', name: 'Salon de Zoé' });
+    const socket = openSocket();
+    roomManager.joinRoom('c1', socket, 'Zoé', 'PERSO');
+    const room = roomManager.getRoom('PERSO');
+    vi.mocked(socket.send).mockClear();
+
+    const result = roomManager.joinRoom('c1', openSocket(), 'Zoé', 'PERSO');
+
+    expect(result).toMatchObject({ success: true, room });
+    expect(roomManager.getRoom('PERSO')).toBe(room);
+    expect(room?.name).toBe('Salon de Zoé');
+    expect(room?.getLobbyPlayers()).toHaveLength(1);
+
+    // Le client attend un LOBBY_STATE pour quitter son écran d'attente
+    const sentTypes = vi.mocked(socket.send).mock.calls.map(([data]) => JSON.parse(String(data)).type);
+    expect(sentTypes).toEqual(['LOBBY_STATE']);
+    roomManager.destroyAll();
+  });
+
+  it('rouvre un salon dont la partie est terminée (FINISHED)', () => {
+    const room = new Room('apres-partie');
+    room.addPlayer('p1', openSocket(), 'Alice');
+    room.addPlayer('p2', openSocket(), 'Bob');
+    room.setPlayerReady('p1', true);
+    room.setPlayerReady('p2', true);
+    expect(room.canJoin()).toBe(false);
+
+    room.engine.disconnectPlayer('p2');
+    expect(room.engine.getStatus()).toBe('FINISHED');
+
+    expect(room.canJoin()).toBe(true);
+    expect(room.addPlayer('p3', openSocket(), 'Charlie')).toBe(true);
+    room.destroy();
   });
 });

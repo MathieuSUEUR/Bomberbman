@@ -12,7 +12,7 @@ function getPlayers(engine: GameEngine): Map<string, PlayerState> {
 }
 
 function setCell(engine: GameEngine, x: number, y: number, type: CellType): void {
-  engine.obtenirEtatActuel().grid[y][x] = type;
+  engine.getState().grid[y][x] = type;
 }
 
 describe('GameEngine - Chevauchement des joueurs', () => {
@@ -35,7 +35,7 @@ describe('GameEngine - Chevauchement des joueurs', () => {
     const p1 = getPlayers(engine).get('p1')!;
     const p2 = getPlayers(engine).get('p2')!;
 
-    engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
+    engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
     engine.tick();
 
     expect(p1.position).toEqual({ x: 1, y: 1 });
@@ -46,8 +46,8 @@ describe('GameEngine - Chevauchement des joueurs', () => {
     const p1 = getPlayers(engine).get('p1')!;
     const p2 = getPlayers(engine).get('p2')!;
 
-    engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
-    engine.ajouterAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
+    engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
+    engine.enqueueAction({ playerId: 'p2', actionType: 'MOVE_LEFT' });
     engine.tick();
 
     expect(p1.position).toEqual({ x: 1, y: 1 });
@@ -60,8 +60,8 @@ describe('GameEngine - Chevauchement des joueurs', () => {
     setCell(engine, 3, 1, CellType.EMPTY);
 
     // p2 agit en premier : il avance, puis p1 peut prendre sa case
-    engine.ajouterAction({ playerId: 'p2', actionType: 'MOVE_RIGHT' });
-    engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
+    engine.enqueueAction({ playerId: 'p2', actionType: 'MOVE_RIGHT' });
+    engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
     engine.tick();
 
     expect(p2.position).toEqual({ x: 3, y: 1 });
@@ -73,7 +73,7 @@ describe('GameEngine - Chevauchement des joueurs', () => {
     const p2 = getPlayers(engine).get('p2')!;
     p2.isAlive = false;
 
-    engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
+    engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
     engine.tick();
 
     expect(p1.position).toEqual({ x: 2, y: 1 });
@@ -88,7 +88,7 @@ describe('GameEngine - Chevauchement des joueurs', () => {
     setCell(engine, 3, 1, CellType.EMPTY);
     setCell(engine, 4, 1, CellType.EMPTY);
 
-    engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
+    engine.enqueueAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
     engine.tick();
 
     // p1 avance jusqu'à la case (2,1) puis est bloqué par p2 en (3,1)
