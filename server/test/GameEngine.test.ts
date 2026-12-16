@@ -5,6 +5,7 @@ import {
   getSpawnPositions,
   isSafeCornerCell,
   CellType,
+  PowerUpType,
 } from '@bomberman/shared';
 import { GameEngine } from '../src/engine/GameEngine.js';
 
@@ -133,6 +134,47 @@ describe('GameEngine - Mort Subite (Sudden Death)', () => {
     const etat = engine.obtenirEtatActuel();
     // Le joueur n'a pas bougé de (1,1), il doit être mort
     expect(etat.players['p1'].isAlive).toBe(false);
+  });
+});
+
+describe('GameEngine - Mort Subite : objets sur la case', () => {
+  it('retire la bombe et le power-up de la case où tombe un bloc, sans toucher aux autres cases', () => {
+    const engine = new GameEngine();
+    engine.initPlayers([
+      { id: 'p1', name: 'Alice', isReady: true },
+      { id: 'p2', name: 'Bob', isReady: true },
+    ]);
+    engine.stopGameLoop();
+    const internals = engine as unknown as {
+      tickCount: number;
+      bombManager: { getBombs(): unknown[] };
+      powerUps: { id: string; position: { x: number; y: number }; type: PowerUpType }[];
+    };
+    // p1 quitte (1, 1), sinon il ramasserait le bonus avant la chute du bloc
+    engine.obtenirEtatActuel().players['p1'].position = { x: 3, y: 1 };
+    // Le premier bloc de la spirale tombe en (1, 1) : on y met une bombe et un bonus
+    internals.bombManager.getBombs().push({
+      id: 'b-test',
+      ownerId: 'p2',
+      position: { x: 1, y: 1 },
+      range: 1,
+      placedAtTick: 0,
+      explodeAtTick: 1_000_000,
+    });
+    internals.powerUps.push(
+      { id: 'pu-test', position: { x: 1, y: 1 }, type: PowerUpType.EXTRA_RANGE },
+      { id: 'pu-meme-colonne', position: { x: 1, y: 5 }, type: PowerUpType.EXTRA_RANGE },
+      { id: 'pu-ailleurs', position: { x: 5, y: 5 }, type: PowerUpType.EXTRA_RANGE },
+    );
+    internals.tickCount = DEFAULT_GAME_CONFIG.gameDurationTicks;
+    internals.tickCount += DEFAULT_GAME_CONFIG.suddenDeathDropIntervalTicks - 1;
+
+    engine.tick();
+
+    const etat = engine.obtenirEtatActuel();
+    expect(etat.grid[1][1]).toBe(CellType.INDESTRUCTIBLE_WALL);
+    expect(etat.bombs).toHaveLength(0);
+    expect(etat.powerUps.map(p => p.id)).toEqual(['pu-meme-colonne', 'pu-ailleurs']);
   });
 });
 

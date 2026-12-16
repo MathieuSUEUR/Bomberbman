@@ -148,6 +148,14 @@ export class GameEngine extends EventEmitter {
                     const pos = this.suddenDeathPositions[this.suddenDeathIndex++];
                     this.map.setCell(pos.x, pos.y, CellType.INDESTRUCTIBLE_WALL);
 
+                    // Le bloc ecrase tout ce qui est sur la case : bombe et bonus disparaissent
+                    this.bombManager.retirerBombesEn(pos.x, pos.y);
+                    for (let i = this.powerUps.length - 1; i >= 0; i--) {
+                        if (this.powerUps[i].position.x === pos.x && this.powerUps[i].position.y === pos.y) {
+                            this.powerUps.splice(i, 1);
+                        }
+                    }
+
                     // Éliminer tout joueur écrasé par le bloc
                     this.players.forEach(p => {
                         if (p.isAlive && p.position.x === pos.x && p.position.y === pos.y) {
