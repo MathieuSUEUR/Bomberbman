@@ -229,6 +229,11 @@ export class BombManager {
         });
     }
 
+    /** Retire les bombes posees sur une case (ex : bloc de mort subite). Sans explosion. */
+    public retirerBombesEn(x: number, y: number): void {
+        this.bombs = this.bombs.filter(b => b.position.x !== x || b.position.y !== y);
+    }
+
     public getBombs(): BombState[] {
         return this.bombs;
     }
