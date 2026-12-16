@@ -5,6 +5,7 @@ import {
   LobbyPlayer,
   PlayerState,
   BombExplodedPayload,
+  PowerUpType,
 } from '@bomberman/shared';
 import { GameEngine } from '../src/engine/GameEngine.js';
 
@@ -160,6 +161,24 @@ describe('GameEngine - Tests unitaires et intégration des actions', () => {
       engine.tick();
 
       expect(getPlayer('p1').position).toEqual({ x: 1, y: 1 });
+    });
+  });
+
+  describe('Ramassage des power-ups en déplacement rapide', () => {
+    it('ramasse un power-up situé sur une case traversée avec speed > 1', () => {
+      setCell(2, 1, CellType.EMPTY);
+      setCell(3, 1, CellType.EMPTY);
+      getPlayer('p1').speed = 2;
+      const powerUps = engine.obtenirEtatActuel().powerUps;
+      powerUps.push({ id: 'pu-test', position: { x: 2, y: 1 }, type: PowerUpType.EXTRA_RANGE });
+      const rangeBefore = getPlayer('p1').bombRange;
+
+      engine.ajouterAction({ playerId: 'p1', actionType: 'MOVE_RIGHT' });
+      engine.tick();
+
+      expect(getPlayer('p1').position).toEqual({ x: 3, y: 1 });
+      expect(getPlayer('p1').bombRange).toBe(rangeBefore + 1);
+      expect(engine.obtenirEtatActuel().powerUps).toHaveLength(0);
     });
   });
 
