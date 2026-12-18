@@ -1,0 +1,52 @@
+name: Bug
+description: Signaler un comportement incorrect du jeu, du serveur ou de l'outillage
+title: '[Bug] '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: Vérifiez d'abord qu'aucune issue ouverte ne décrit déjà ce problème.
+
+  - type: dropdown
+    id: pole
+    attributes:
+      label: Pôle concerné
+      options:
+        - Backend / Serveur
+        - Frontend / Client
+        - DevOps & Qualité
+        - Je ne sais pas
+    validations:
+      required: true
+
+  - type: textarea
+    id: etapes
+    attributes:
+      label: Étapes pour reproduire
+      placeholder: |
+        1. Lancer `npm run dev`
+        2. Rejoindre le salon principal avec deux fenêtres
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: attendu
+    attributes:
+      label: Résultat attendu
+    validations:
+      required: true
+
+  - type: textarea
+    id: obtenu
+    attributes:
+      label: Résultat obtenu
+      description: Message d'erreur, journal du serveur, console du client, capture d'écran...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Branche et commit
+      placeholder: develop, 68acc61

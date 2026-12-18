@@ -1,0 +1,41 @@
+name: Amélioration
+description: Proposer une fonctionnalité ou une amélioration technique
+labels: ['enhancement']
+body:
+  - type: dropdown
+    id: pole
+    attributes:
+      label: Pôle concerné
+      options:
+        - Backend / Serveur
+        - Frontend / Client
+        - DevOps & Qualité
+    validations:
+      required: true
+
+  - type: textarea
+    id: besoin
+    attributes:
+      label: Besoin
+      description: Quel problème cette amélioration résout-elle, et pour qui ?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposition
+    attributes:
+      label: Proposition
+      description: La solution envisagée, et les fichiers ou modules touchés si vous les connaissez.
+    validations:
+      required: true
+
+  - type: textarea
+    id: criteres
+    attributes:
+      label: Critères d'acceptation
+      description: Ce qui doit être vrai pour fermer l'issue, tests compris.
+      placeholder: |
+        - [ ] ...
+        - [ ] Tests ajoutés dans ...
+    validations:
+      required: true
