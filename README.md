@@ -1,166 +1,192 @@
-# Bomberman Arena - Guide de Demarrage
+# Bomberman Arena
 
-Projet universitaire realise dans le cadre du **BUT 3 Informatique - Qualite de Developpement (UPJV)**.
+[![CI](https://github.com/MathieuSUEUR/Bomberbman/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/MathieuSUEUR/Bomberbman/actions/workflows/ci.yml)
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=MathieuSUEUR_Bomberbman&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=MathieuSUEUR_Bomberbman)
+[![Couverture](https://sonarcloud.io/api/project_badges/measure?project=MathieuSUEUR_Bomberbman&metric=coverage)](https://sonarcloud.io/summary/new_code?id=MathieuSUEUR_Bomberbman)
 
----
+Jeu de bombes multijoueur en temps réel, de 2 à 4 joueurs, réalisé dans le cadre du **BUT 3 Informatique, Qualité de
+Développement (UPJV)**.
 
-## Presentation du Projet
+- **Serveur** : Node.js et WebSocket (`ws`). Il fait autorité : il reçoit les intentions des joueurs, calcule la partie
+  20 fois par seconde et diffuse l'état à tous.
+- **Client** : application de bureau Electron, TypeScript et Canvas 2D.
+- **Shared** : types et constantes du protocole JSON, partagés par les deux applications.
 
-**Bomberman Arena** est un jeu multijoueur en temps reel base sur une architecture Client-Serveur stricte :
-- **Serveur (Backend)** : Moteur de jeu autoritaire sous Node.js avec synchronisation WebSocket.
-- **Client (Frontend)** : Application de bureau hybride (Electron + Vite + TypeScript & PixiJS).
-- **Shared** : Contrats de messages JSON et types TypeScript partages.
+![Partie en cours](docs/images/partie-explosion.png)
 
-Le projet est gere sous la forme d'un **Monorepo** avec les **npm workspaces**.
+## Fonctionnalités
 
----
+- Salons de 2 à 4 joueurs : salon principal, ou salon privé rejoint avec un code. La partie démarre quand tous les
+  joueurs sont prêts.
+- Bombes avec réactions en chaîne, murs destructibles, cinq bonus (bombe en plus, portée, vitesse, recharge plus rapide,
+  vie en plus).
+- Scores (murs détruits, bonus ramassés, adversaires éliminés) et écran de fin de partie : victoire, défaite ou match nul.
+- Mort subite après 2 minutes : des blocs tombent en spirale jusqu'à départager les joueurs.
+- Mode **Entraînement** hors ligne, sur un serveur simulé dans le client.
 
-## Prerequis
+| Menu                          | Salon                           | Fin de partie                                   |
+| ----------------------------- | ------------------------------- | ----------------------------------------------- |
+| ![Menu](docs/images/menu.png) | ![Salon](docs/images/salon.png) | ![Fin de partie](docs/images/fin-de-partie.png) |
 
-- **Node.js** : version `20.0.0` ou superieure (teste sous Node v22+)
-- **npm** : version `10.0.0` ou superieure
-- **Git**
+## Prérequis
 
----
+- [Node.js](https://nodejs.org/) 22.12 ou plus récent (version de la CI : `.nvmrc`), avec npm 10 ou plus récent.
+- Git.
+- Docker et Docker Compose v2, seulement pour lancer le serveur en conteneur.
 
-## Demarrage Rapide
-
-### 1. Cloner le projet et se positionner sur la branche de travail
+## Démarrage rapide
 
 ```bash
-git clone <URL_DU_REPO>
+git clone https://github.com/MathieuSUEUR/Bomberbman.git
 cd Bomberbman
-
-# Travailler sur la branche d'integration
-git checkout develop
-
-# Creer votre branche de fonctionnalite (regle GitFlow)
-git checkout -b feature/nom-de-votre-tache
+npm ci
+npm run build
+npm run dev
 ```
 
-### 2. Installer les dependances
+`npm run build` compile d'abord le paquet partagé `shared`, dont dépendent le serveur, le client et les tests.
+`npm run dev` lance le serveur (port 3000) et le client Electron avec rechargement à chaud. Au premier lancement,
+Electron télécharge son exécutable.
 
-A la racine du projet (installe automatiquement les dependances de tous les packages `shared`, `server`, `client`) :
+Pour jouer à deux sur le même poste, ouvrez une seconde fenêtre dans un autre terminal (Vite n'accepte qu'un serveur de
+développement par projet, d'où le client compilé) :
 
 ```bash
-npm install
+npm run build --workspace=client
+npx electron client
 ```
 
----
+### Commandes
 
-## Commandes Disponibles
+Toutes les commandes se lancent depuis la racine du dépôt.
 
-Toutes les commandes se lancent depuis la **racine** du monorepo :
+| Commande                                   | Rôle                                                            |
+| ------------------------------------------ | --------------------------------------------------------------- |
+| `npm run dev`                              | serveur et client ensemble, avec rechargement à chaud           |
+| `npm run dev:server`                       | serveur seul                                                    |
+| `npm run dev:client`                       | client seul (Vite et Electron)                                  |
+| `npm run build`                            | compile `shared`, puis `server` et `client`                     |
+| `npm run lint`                             | analyse ESLint de tout le dépôt                                 |
+| `npm run format` / `npm run format:check`  | formate le code avec Prettier / vérifie le formatage            |
+| `npm test`                                 | tous les tests Vitest (après `npm run build`)                   |
+| `npm run test:coverage --workspace=server` | tests du serveur avec seuils de couverture (idem avec `client`) |
+| `npm run dist --workspace=client`          | installeur du client (voir [Packaging](#packaging-du-client))   |
 
-| Commande | Description |
-| :--- | :--- |
-| `npm run dev` | Lance le serveur et le client en simultane avec rechargement a chaud |
-| `npm run dev:server` | Lance uniquement le serveur en mode developpement (surveille `src/index.ts`) |
-| `npm run dev:client` | Lance uniquement le client web/desktop Vite |
-| `npm run build` | Compile l'ensemble des packages (`shared`, `server`, `client`) |
-| `npm run lint` | Lance l'analyse statique du code (ESLint) |
-| `npm run format` | Formate automatiquement tous les fichiers du projet (Prettier) |
-| `npm run format:check` | Verifie le formatage sans le modifier |
-| `npm test` | Execute la suite de tests automatises (Vitest) |
+## Commandes de jeu
 
-Le serveur ecoute sur le port `3000` par defaut (modifiable avec la variable d'environnement `PORT`). Si ce port est deja occupe (Docker, autre projet, instance precedente), le serveur bascule automatiquement sur le premier port libre suivant (3001, 3002, ...). Le client essaie les ports 3000 a 3009 dans l'ordre et se connecte au premier serveur disponible.
+| Touche                  | Action                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Flèches, ou ZQSD / WASD | se déplacer (les lettres suivent la position physique des touches, quelle que soit la disposition du clavier) |
+| Espace                  | poser une bombe                                                                                               |
+| Échap                   | fermer l'écran de fin de partie et revenir au menu                                                            |
 
-Pour forcer une URL cote client : variable `VITE_SERVER_URL` ou parametre `?server=ws://localhost:3001` dans l'URL de la page.
+## Configuration
 
----
+| Variable          | Côté                     | Défaut | Rôle                                                                                                         |
+| ----------------- | ------------------------ | ------ | ------------------------------------------------------------------------------------------------------------ |
+| `PORT`            | serveur                  | `3000` | port d'écoute préféré. S'il est occupé, le serveur essaie les 9 ports suivants et affiche celui qu'il a pris |
+| `SERVER_PORT`     | Docker Compose           | `3000` | port de la machine hôte relié au port 3000 du conteneur                                                      |
+| `VITE_SERVER_URL` | client, à la compilation |        | adresse du serveur, par exemple `ws://192.168.1.20:3000`                                                     |
 
-## Lancer le serveur avec Docker
+Sans `VITE_SERVER_URL`, le client essaie `ws://localhost:3000` à `ws://localhost:3009` et se connecte au premier
+serveur qui répond. En développement, le paramètre `?server=ws://localhost:3001` dans l'adresse de la page force un
+serveur ; il n'accepte que les hôtes locaux (`localhost`, `127.0.0.1`, `[::1]`) ou l'hôte de la page, pour qu'un lien
+piégé ne puisse pas envoyer le joueur vers un serveur inconnu.
 
-Seul le serveur est dockerise, le client se lance a part (`npm run dev:client`) et se connecte a `ws://localhost:3000` (ou au premier port disponible).
-Prerequis : Docker (Docker Desktop sous Windows/macOS) avec Docker Compose v2.
-
-Si le port 3000 est deja utilise par un autre conteneur ou projet, choisir un port hote different :
+Pour jouer en réseau local, compilez le client avec l'adresse du serveur :
 
 ```bash
-SERVER_PORT=3001 docker compose up -d --build --wait
+VITE_SERVER_URL=ws://192.168.1.20:3000 npm run dist --workspace=client
 ```
+
+## Serveur dans Docker
+
+Seul le serveur est conteneurisé ; le client se lance à part et le trouve sur `ws://localhost:3000`.
 
 ```bash
-# Construire l'image et demarrer le serveur (attend que le conteneur soit "healthy")
-docker compose up -d --build --wait
-
-# Suivre les logs du serveur
-docker compose logs -f
-
-# Arreter et supprimer le conteneur
-docker compose down
+docker compose up -d --build --wait   # construit l'image et attend que le conteneur soit « healthy »
+docker compose logs -f                # suit les journaux du serveur
+docker compose down                   # arrête et supprime le conteneur
 ```
 
-- L'image est definie dans `server/Dockerfile` (build multi-etapes : compilation TypeScript de `shared` + `server`, puis image finale avec les seules dependances de production).
-- Le contexte de build est la racine du monorepo (le serveur depend du workspace `@bomberman/shared`) : pour construire l'image sans Compose, `docker build -f server/Dockerfile -t bomberman-arena-server .` depuis la racine.
-- La CI construit et demarre l'image a chaque push/PR (job `docker` de `.github/workflows/ci.yml`).
+Si le port 3000 est déjà pris sur la machine : `SERVER_PORT=3001 docker compose up -d --build --wait`.
 
----
+L'image est construite depuis la racine du dépôt, car le serveur dépend du paquet `@bomberman/shared`. Sans Compose :
+`docker build -f server/Dockerfile -t bomberman-arena-server .`. Le [Dockerfile](server/Dockerfile) compile en
+plusieurs étapes et l'image finale ne contient que les dépendances de production, exécutées par l'utilisateur `node`.
 
-## Structure du Monorepo
+Chaque version publiée est aussi disponible sur GitHub Container Registry :
+
+```bash
+docker run -p 3000:3000 ghcr.io/mathieusueur/bomberman-arena-server:1.0.0
+```
+
+## Packaging du client
+
+```bash
+npm run dist --workspace=client
+```
+
+Le fichier est produit dans `client/release/<version>/` :
+
+- Windows : `Bomberman Arena-Windows-<version>-Setup.exe` (installeur NSIS, 64 bits) ;
+- Linux : `Bomberman Arena-Linux-<version>.AppImage`.
+
+L'installeur n'est pas signé : Windows SmartScreen affiche un avertissement au premier lancement (« Informations
+complémentaires », puis « Exécuter quand même »). Les exécutables de chaque version sont joints à la
+[release GitHub](https://github.com/MathieuSUEUR/Bomberbman/releases) correspondante.
+
+## Tests et qualité
+
+- **367 tests Vitest** : tests unitaires, et tests d'intégration qui ouvrent un vrai serveur WebSocket avec de vrais
+  clients. La CI échoue si la couverture passe sous 90 % des instructions, des fonctions et des lignes, ou sous 80 %
+  des branches.
+- **ESLint** sans aucun warning toléré, **TypeScript** en mode strict, **Prettier** pour le formatage.
+- **SonarCloud** analyse chaque PR ; la Quality Gate doit être au vert avant la fusion.
+- La CI construit aussi l'image Docker et vérifie qu'elle démarre.
+
+Détails : [plan de test](docs/plan-de-test.md) et [bilan qualitatif](docs/bilan-qualitatif.md).
+
+## Structure du dépôt
 
 ```text
 Bomberbman/
-├── .github/
-│   └── workflows/
-│       └── ci.yml               # Pipeline CI GitHub Actions (Lint, Build, Test)
-├── client/                      # Pole Frontend (Electron + Vite + PixiJS)
-│   ├── electron/                # Processus principal Electron (fenetre desktop)
-│   ├── src/                     # Code source client (IHM, entrees, rendu)
-│   ├── index.html               # Point d'entree HTML
-│   └── package.json
-├── server/                      # Pole Backend (Node.js + WebSockets)
-│   ├── src/                     # Code source serveur (Game engine, boucle de jeu)
-│   ├── Dockerfile               # Image Docker du serveur (build depuis la racine)
-│   └── package.json
-├── shared/                      # Contrats partages (Client & Serveur)
-│   ├── src/                     # Types TypeScript, constantes, protocole JSON
-│   └── package.json
-├── docs/                        # Documentation d'architecture et de conception
-│   ├── architecture.md
-│   ├── gitflow.md
-│   └── websocket-protocol.md
-├── docker-compose.yml           # Lancement du serveur dans Docker
-├── package.json                 # Configuration racine des npm workspaces
-└── tsconfig.base.json           # Options TypeScript partagees
+├── .github/            # workflows CI, release, conventions de PR ; Dependabot ; CODEOWNERS ; modèle de PR
+├── client/             # client Electron
+│   ├── electron/       # processus principal (fenêtre, sécurité)
+│   ├── src/            # contrôleur, vues, réseau, clavier, serveur simulé
+│   └── test/
+├── server/             # serveur de jeu
+│   ├── src/            # moteur, règles, carte, réseau, métriques
+│   ├── test/
+│   └── Dockerfile
+├── shared/             # types et constantes du protocole
+├── docs/               # documentation technique
+└── docker-compose.yml
 ```
 
----
+## Documentation
 
-## Organisation par Poles
+| Document                                          | Contenu                                                                          |
+| ------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [Architecture](docs/architecture.md)              | vue d'ensemble, modules du serveur et du client, boucle de jeu, choix techniques |
+| [Protocole WebSocket](docs/websocket-protocol.md) | messages JSON, limites, codes d'erreur, déroulé d'une partie                     |
+| [GitFlow et contribution](docs/gitflow.md)        | branches, commits, PR, protection des branches, procédure de release             |
+| [Plan de test](docs/plan-de-test.md)              | stratégie, inventaire des tests, scénarios manuels, traçabilité des exigences    |
+| [Bilan qualitatif](docs/bilan-qualitatif.md)      | indicateurs, points forts et limites par axe, dette restante                     |
 
-Selon les consignes du sujet d'evaluation :
+## Contribuer
 
-### 1. Pole Backend / Serveur
-- Developper la logique du jeu dans `server/src/` (gestion des salles, collisions, grilles, explosions).
-- Gerer les connexions WebSockets et la diffusion des etats de jeu aux clients.
-- S'assurer que le serveur reste **autoritaire** (le client ne valide aucune action de gameplay).
-- Ecrire des tests unitaires pour la logique metier.
+1. Partir de `develop` : `git switch develop && git pull`, puis `git switch -c feature/ma-tache`.
+2. Écrire des commits au format [Conventional Commits](https://www.conventionalcommits.org/fr/) :
+   `feat(server): ajoute le heartbeat WebSocket`.
+3. Avant de pousser : `npm run lint -- --max-warnings 0`, `npm run build` et `npm test`.
+4. Ouvrir une PR vers `develop` en remplissant le modèle. Elle est fusionnée après 2 approbations, dont un membre du
+   pôle DevOps & Qualité, et des checks au vert.
 
-### 2. Pole Frontend / Client
-- Developper l'interface et le rendu graphique dans `client/src/` (PixiJS / Canvas 2D).
-- Gerer la capture des entrees clavier (ZQSD / Fleches, Espace pour poser une bombe).
-- **Contrainte Qualite** : Decoupler strictement la couche reseau du moteur graphique (ex: via un bus d'evenements interne).
-- **Mocking** : Prevoir la possibilite de tester l'interface hors-ligne avec des donnees simulees.
+Les règles complètes sont dans [GitFlow et contribution](docs/gitflow.md).
 
-### 3. Pole DevOps & Qualite
-- Maintenir la configuration du pipeline CI (`.github/workflows/ci.yml`).
-- Veiller au respect de **GitFlow** et a la proprete des Pull Requests.
-- Rediger la documentation technique dans le dossier `docs/`.
+## Équipe
 
----
-
-## Regles GitFlow & Bonnes Pratiques
-
-1. **Branches principales** :
-   - `main` : code de production uniquement (stable).
-   - `develop` : branche d'integration active.
-2. **Branches de travail** :
-   - Creez toujours votre branche depuis `develop` : `git checkout -b feature/ma-fonctionnalite develop`.
-   - **Interdiction formelle de pousser (`push`) directement sur `main` ou `develop`**.
-3. **Pull Requests (PR)** :
-   - Chaque fonctionnalite doit faire l'objet d'une PR vers `develop`.
-   - Chaque PR necessite l'approbation d'au moins **2 pairs** (dont un membre Qualite/DevOps).
-   - La CI (Build + Lint + Tests) doit etre au **vert** avant toute fusion.
-4. **Commits** :
-   - Rediger des messages clairs et explicites, idealement prefixes (`feat:`, `fix:`, `docs:`, `test:`).
+Projet réalisé par une équipe de 7 étudiants, répartis en trois pôles : Backend / Serveur, Frontend / Client, DevOps &
+Qualité.
