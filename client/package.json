@@ -7,24 +7,26 @@
     "dev": "vite",
     "prebuild": "cd ../shared && npm run build",
     "build": "tsc && vite build",
-    "dist": "npm run build && electron-builder",
+    "dist": "npm run build && electron-builder --publish never",
     "lint": "eslint .",
     "preview": "vite preview",
     "pretest": "cd ../shared && npm run build",
     "test": "vitest run",
+    "pretest:coverage": "cd ../shared && npm run build",
     "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
-    "electron": "44.4.1",
+    "electron": "44.12.2",
     "electron-builder": "^26.15.3",
     "typescript": "^5.2.2",
     "vite": "^8.3.0",
     "vite-plugin-electron": "^0.28.6",
-    "vite-plugin-electron-renderer": "^0.14.5"
+    "vite-plugin-electron-renderer": "^1.0.0"
   },
   "main": "dist-electron/main.js",
   "dependencies": {
-    "@bomberman/shared": "*",
-    "vitest": "5.0.1"
-  }
+    "@bomberman/shared": "*"
+  },
+  "description": "Client desktop Electron de Bomberman Arena (rendu Canvas 2D, entrées clavier, WebSocket)",
+  "author": "Équipe Bomberman Arena"
 }

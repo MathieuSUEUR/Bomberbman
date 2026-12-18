@@ -1,0 +1,60 @@
+name: Conventions de PR
+
+# Fait respecter GitFlow et Conventional Commits sur chaque Pull Request :
+# - la branche source suit la convention GitFlow (feature/, fix/, release/, hotfix/...) ;
+# - la PR vers main ne peut venir que d'une branche release/ ou hotfix/ ;
+# - le titre de la PR (qui devient le message du commit de fusion en squash) suit Conventional Commits.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  conventions:
+    name: Branche et titre
+    runs-on: ubuntu-latest
+    steps:
+      # Les valeurs contrôlées par l'auteur de la PR passent par des variables d'environnement,
+      # jamais interpolées directement dans le script (prévention de l'injection de commandes).
+      - name: Vérifier le nom de la branche (GitFlow)
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          GITFLOW_PATTERN='^(feature|fix|bugfix|hotfix|release)/[a-z0-9][a-z0-9._-]*$'
+          BOT_PATTERN='^(dependabot/|revert-)'
+
+          if [[ "$HEAD_REF" =~ $BOT_PATTERN ]]; then
+            echo "Branche automatique ($HEAD_REF) : contrôle GitFlow ignoré."
+            exit 0
+          fi
+
+          if [[ ! "$HEAD_REF" =~ $GITFLOW_PATTERN ]]; then
+            echo "::error::La branche « $HEAD_REF » ne respecte pas GitFlow."
+            echo "Format attendu : feature/ma-tache, fix/mon-bug, release/1.0.0 ou hotfix/mon-correctif (minuscules, tirets)."
+            exit 1
+          fi
+
+          if [[ "$BASE_REF" == "main" && ! "$HEAD_REF" =~ ^(release|hotfix)/ ]]; then
+            echo "::error::Seules les branches release/ et hotfix/ peuvent cibler main (GitFlow)."
+            exit 1
+          fi
+
+          echo "Branche « $HEAD_REF » conforme."
+
+      - name: Vérifier le titre de la PR (Conventional Commits)
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          TITLE_PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .{3,}$'
+
+          if [[ ! "$PR_TITLE" =~ $TITLE_PATTERN ]]; then
+            echo "::error::Le titre « $PR_TITLE » ne respecte pas Conventional Commits."
+            echo "Format attendu : type(portée optionnelle): description, ex. « feat(server): ajoute le heartbeat WebSocket »."
+            exit 1
+          fi
+
+          echo "Titre conforme."
