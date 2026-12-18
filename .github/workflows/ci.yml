@@ -1,8 +1,12 @@
 name: CI
 
-# Le pipeline ne se déclenche que si du code ou de la configuration de build a changé.
-# `shared/**` et les fichiers de config racine sont inclus : server et client dépendent de
-# @bomberman/shared, et lint/build/test dépendent des configs partagées.
+# Sur push vers main ou develop, le pipeline ne se déclenche que si du code ou de la configuration
+# de build a changé. `shared/**` et les fichiers de config racine sont inclus : server et client
+# dépendent de @bomberman/shared, et lint/build/test dépendent des configs partagées.
+#
+# Sur Pull Request, il se lance toujours, sans filtre de chemins : ses jobs sont des checks
+# obligatoires des branches protégées. Une PR qui ne touche que la documentation ne produirait
+# sinon aucun de ces checks, et GitHub la bloquerait en « Expected - Waiting for status ».
 on:
   push:
     branches: [main, develop]
@@ -24,22 +28,6 @@ on:
       - 'sonar-project.properties'
   pull_request:
     branches: [main, develop]
-    paths:
-      - 'server/**'
-      - 'client/**'
-      - 'shared/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.nvmrc'
-      - 'tsconfig.base.json'
-      - 'eslint.config.mjs'
-      - '.prettierrc'
-      - '.prettierignore'
-      - 'vitest.config.ts'
-      - '.github/workflows/ci.yml'
-      - 'docker-compose.yml'
-      - '.dockerignore'
-      - 'sonar-project.properties'
 
 # Moindre privilège : le pipeline ne fait que lire le dépôt.
 permissions:
