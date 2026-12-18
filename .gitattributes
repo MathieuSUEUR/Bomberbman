@@ -1,0 +1,15 @@
+# Fins de ligne LF partout, quel que soit l'OS (Windows inclus) : Prettier, ESLint et les
+# scripts shell du conteneur attendent du LF, et les diffs restent propres entre coéquipiers.
+* text=auto eol=lf
+
+# Fichiers binaires : jamais de conversion ni de diff texte
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
