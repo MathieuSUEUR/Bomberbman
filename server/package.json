@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "pretest": "cd ../shared && npm run build",
     "test": "vitest run",
+    "pretest:coverage": "cd ../shared && npm run build",
     "test:coverage": "vitest run --coverage",
     "metrics:churn": "git -C .. log --numstat --pretty=format: -- server/src | tsx scripts/churn-report.ts"
   },
